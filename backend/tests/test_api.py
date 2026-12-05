@@ -120,12 +120,12 @@ def test_blank_message_validation_and_cors_headers(test_settings) -> None:
         vercel_preview_preflight = client.options(
             "/api/auth/login",
             headers={
-                "Origin": "https://vaani-flow-ai-preview123.vercel.app",
+                "Origin": "https://vaani-flow-io5yubpeg-sam-cb2e.vercel.app",
                 "Access-Control-Request-Method": "POST",
             },
         )
         assert vercel_preview_preflight.status_code == 200
-        assert vercel_preview_preflight.headers.get("access-control-allow-origin") == "https://vaani-flow-ai-preview123.vercel.app"
+        assert vercel_preview_preflight.headers.get("access-control-allow-origin") == "https://vaani-flow-io5yubpeg-sam-cb2e.vercel.app"
 
 
 def test_provider_timeout_returns_504_and_does_not_fabricate(tmp_path) -> None:

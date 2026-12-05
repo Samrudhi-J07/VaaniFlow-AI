@@ -119,7 +119,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_origin_regex=r"^https://vaani-flow-ai(-[a-z0-9-]+)?\.vercel\.app$",
+        allow_origin_regex=r"^https://vaani-flow[a-z0-9-]*\.vercel\.app$",
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept", "Authorization", "X-Guest-Session"],
