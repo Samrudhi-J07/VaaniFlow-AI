@@ -50,6 +50,7 @@ import {
   getStoredAuthToken,
   isGuestSessionActive,
   logoutUser,
+  resolveApiUrl,
   saveMemoryItem,
   setGuestSessionActive,
   setStoredAuthToken,
@@ -332,7 +333,7 @@ export default function App() {
       index,
       images: items.map((item) => ({
         id: item.localId,
-        src: item.uploaded?.url || item.previewUrl,
+        src: item.uploaded?.url ? resolveApiUrl(item.uploaded.url) : item.previewUrl,
         filename: item.filename,
         sizeBytes: item.sizeBytes,
         mimeType: item.mimeType,
@@ -347,7 +348,7 @@ export default function App() {
         index,
         images: attachments.map((att) => ({
           id: att.id,
-          src: att.url,
+          src: resolveApiUrl(att.url),
           filename: att.filename,
           sizeBytes: att.size_bytes,
           mimeType: att.mime_type,
@@ -364,7 +365,7 @@ export default function App() {
         index,
         images: images.map((img) => ({
           id: img.id,
-          src: img.url,
+          src: resolveApiUrl(img.url),
           filename: img.caption || "VaaniFlow Visual",
           mimeType: img.mime_type,
         })),

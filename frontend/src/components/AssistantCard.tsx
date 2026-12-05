@@ -25,6 +25,7 @@ import {
   Volume2,
   Wand2,
 } from "lucide-react";
+import { resolveApiUrl } from "../services/api";
 import type { AnswerMode, GeneratedImageRecord, UIMessage } from "../types/chat";
 import { analyzeMessageContent } from "../utils/intelligenceParser";
 import { vfHoverClass } from "../utils/interactiveHover";
@@ -347,7 +348,7 @@ export function AssistantCard({
                       className="block h-full w-full cursor-pointer focus-visible:outline-2 focus-visible:outline-emerald-300"
                     >
                       <img
-                        src={img.url}
+                        src={resolveApiUrl(img.url)}
                         alt={img.caption || img.prompt}
                         loading="lazy"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
@@ -378,7 +379,7 @@ export function AssistantCard({
 
                     <div className="flex items-center gap-1 shrink-0">
                       <a
-                        href={img.url}
+                        href={resolveApiUrl(img.url)}
                         download={img.stored_name || "vaaniflow-visual.png"}
                         title="Download image"
                         aria-label="Download generated image"

@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AssistantCard } from "./AssistantCard";
+import { resolveApiUrl } from "../services/api";
 import type { GeneratedImageRecord, ImageAttachment, UIMessage } from "../types/chat";
 import { vfHoverClass } from "../utils/interactiveHover";
 
@@ -186,7 +187,7 @@ export function ConversationView({
                         className={`${vfHoverClass("card")} group relative h-20 w-24 sm:h-24 sm:w-28 overflow-hidden rounded-xl bg-black/35 ring-1 ring-emerald-300/35 cursor-pointer`}
                       >
                         <img
-                          src={att.url}
+                          src={resolveApiUrl(att.url)}
                           alt={att.filename}
                           className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />

@@ -19,6 +19,7 @@ import type {
 import {
   confirmPasswordReset,
   fetchAuthConfig,
+  fetchHealth,
   fetchHumanChallenge,
   loginUser,
   loginWithGoogle,
@@ -100,6 +101,8 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
 
   useEffect(() => {
     let active = true;
+    // Wake backend proactively (helps Render free tier cold start on first visit)
+    void fetchHealth().catch(() => undefined);
     fetchAuthConfig()
       .then((cfg) => {
         if (!active) return;

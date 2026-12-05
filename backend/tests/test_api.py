@@ -106,6 +106,27 @@ def test_blank_message_validation_and_cors_headers(test_settings) -> None:
         assert preflight.status_code == 200
         assert preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"
 
+        vercel_preflight = client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": "https://vaani-flow-ai.vercel.app",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Content-Type,Authorization,X-Guest-Session",
+            },
+        )
+        assert vercel_preflight.status_code == 200
+        assert vercel_preflight.headers.get("access-control-allow-origin") == "https://vaani-flow-ai.vercel.app"
+
+        vercel_preview_preflight = client.options(
+            "/api/auth/login",
+            headers={
+                "Origin": "https://vaani-flow-ai-preview123.vercel.app",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert vercel_preview_preflight.status_code == 200
+        assert vercel_preview_preflight.headers.get("access-control-allow-origin") == "https://vaani-flow-ai-preview123.vercel.app"
+
 
 def test_provider_timeout_returns_504_and_does_not_fabricate(tmp_path) -> None:
     fast_timeout_settings = Settings(

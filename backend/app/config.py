@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173,https://vaani-flow-ai.vercel.app"
     sqlite_db_path: str = "vaaniflow.db"
 
     llm_provider: Literal["gemini", "openai_compat"] = "gemini"

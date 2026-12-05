@@ -24,7 +24,44 @@ import type {
   UserProfile,
 } from "../types/chat";
 
-const API_BASE = "";
+const RAW_ENV_BASE = (
+  (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+    ?.VITE_API_BASE_URL ?? ""
+).trim();
+const IS_LOCAL_HOST =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+const USE_REMOTE_IN_DEV =
+  (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
+    ?.VITE_USE_REMOTE_API === "true";
+
+export const API_BASE =
+  IS_LOCAL_HOST && !USE_REMOTE_IN_DEV ? "" : RAW_ENV_BASE.replace(/\/+$/, "");
+
+export function resolveApiUrl(url: string): string {
+  if (!url) return url;
+  if (/^(https?:|blob:|data:)/i.test(url)) return url;
+  if (url.startsWith("/") && API_BASE) {
+    return `${API_BASE}${url}`;
+  }
+  return url;
+}
+
+async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  const url = path.startsWith("http") ? path : `${API_BASE}${path}`;
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err;
+    }
+    const target =
+      API_BASE || (typeof window !== "undefined" ? window.location.origin : "backend");
+    throw new Error(
+      `Unable to reach VaaniFlow server (${target}). If the Render backend is waking up (~30s), please wait a moment and try again.`
+    );
+  }
+}
 
 const AUTH_TOKEN_KEY = "vaaniflow_auth_token";
 const GUEST_ID_KEY = "vaaniflow_guest_session_id";
@@ -121,13 +158,13 @@ async function throwApiError(response: Response): Promise<never> {
 }
 
 export async function fetchAuthConfig(): Promise<AuthConfigResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/config`);
+  const res = await apiFetch(`/api/auth/config`);
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as AuthConfigResponse;
 }
 
 export async function fetchHumanChallenge(): Promise<HumanChallengeResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/challenge`);
+  const res = await apiFetch(`/api/auth/challenge`);
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as HumanChallengeResponse;
 }
@@ -140,7 +177,7 @@ export async function registerUser(params: {
   challengeToken?: string;
   challengeAnswer?: string;
 }): Promise<AuthResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/register`, {
+  const res = await apiFetch(`/api/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -163,7 +200,7 @@ export async function loginUser(params: {
   challengeToken?: string;
   challengeAnswer?: string;
 }): Promise<AuthResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/login`, {
+  const res = await apiFetch(`/api/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -184,7 +221,7 @@ export async function loginWithGoogle(params: {
   challengeToken?: string;
   challengeAnswer?: string;
 }): Promise<AuthResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/google`, {
+  const res = await apiFetch(`/api/auth/google`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -203,7 +240,7 @@ export async function requestPasswordReset(email: string): Promise<{
   message: string;
   dev_reset_code?: string | null;
 }> {
-  const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+  const res = await apiFetch(`/api/auth/forgot-password`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
@@ -221,7 +258,7 @@ export async function confirmPasswordReset(params: {
   code: string;
   newPassword: string;
 }): Promise<{ ok: boolean; message: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+  const res = await apiFetch(`/api/auth/reset-password`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -235,7 +272,7 @@ export async function confirmPasswordReset(params: {
 }
 
 export async function fetchCurrentUser(): Promise<UserProfile> {
-  const res = await fetch(`${API_BASE}/api/auth/me`, {
+  const res = await apiFetch(`/api/auth/me`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -243,7 +280,7 @@ export async function fetchCurrentUser(): Promise<UserProfile> {
 }
 
 export async function updateUserPlan(plan: UserPlan): Promise<UserProfile> {
-  const res = await fetch(`${API_BASE}/api/auth/plan`, {
+  const res = await apiFetch(`/api/auth/plan`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({ plan }),
@@ -253,13 +290,13 @@ export async function updateUserPlan(plan: UserPlan): Promise<UserProfile> {
 }
 
 export async function fetchPlansCatalog(): Promise<PlansCatalogResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/plans`);
+  const res = await apiFetch(`/api/billing/plans`);
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as PlansCatalogResponse;
 }
 
 export async function fetchSubscriptionOverview(): Promise<SubscriptionOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/subscription`, {
+  const res = await apiFetch(`/api/billing/subscription`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -270,7 +307,7 @@ export async function createCheckoutOrder(params: {
   plan: "pro" | "ultra";
   billingCycle: BillingCycle;
 }): Promise<CheckoutOrderResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/checkout/order`, {
+  const res = await apiFetch(`/api/billing/checkout/order`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -287,7 +324,7 @@ export async function verifyCheckoutPayment(params: {
   razorpayPaymentId: string;
   razorpaySignature: string;
 }): Promise<SubscriptionOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/checkout/verify`, {
+  const res = await apiFetch(`/api/billing/checkout/verify`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -303,7 +340,7 @@ export async function verifyCheckoutPayment(params: {
 export async function cancelUserSubscription(
   immediate = false
 ): Promise<SubscriptionOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/subscription/cancel`, {
+  const res = await apiFetch(`/api/billing/subscription/cancel`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({ immediate }),
@@ -313,7 +350,7 @@ export async function cancelUserSubscription(
 }
 
 export async function resumeUserSubscription(): Promise<SubscriptionOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/subscription/resume`, {
+  const res = await apiFetch(`/api/billing/subscription/resume`, {
     method: "POST",
     headers: getAuthHeaders(),
   });
@@ -322,7 +359,7 @@ export async function resumeUserSubscription(): Promise<SubscriptionOverviewResp
 }
 
 export async function downgradeUserToFree(): Promise<SubscriptionOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/billing/subscription/downgrade`, {
+  const res = await apiFetch(`/api/billing/subscription/downgrade`, {
     method: "POST",
     headers: getAuthHeaders(),
   });
@@ -331,7 +368,7 @@ export async function downgradeUserToFree(): Promise<SubscriptionOverviewRespons
 }
 
 export async function fetchAdminOverview(): Promise<AdminOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/admin/overview`, {
+  const res = await apiFetch(`/api/admin/overview`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -342,8 +379,8 @@ export async function adminUpdateUserPlan(
   targetUserId: string,
   plan: "free" | "pro" | "ultra"
 ): Promise<AdminOverviewResponse> {
-  const res = await fetch(
-    `${API_BASE}/api/admin/users/${encodeURIComponent(targetUserId)}/plan`,
+  const res = await apiFetch(
+    `/api/admin/users/${encodeURIComponent(targetUserId)}/plan`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json", ...getAuthHeaders() },
@@ -357,7 +394,7 @@ export async function adminUpdateUserPlan(
 export async function adminUpdateLimits(
   limits: AdminLimitsConfig
 ): Promise<AdminOverviewResponse> {
-  const res = await fetch(`${API_BASE}/api/admin/limits`, {
+  const res = await apiFetch(`/api/admin/limits`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify(limits),
@@ -369,7 +406,7 @@ export async function adminUpdateLimits(
 export async function logoutUser(): Promise<void> {
   const headers = getAuthHeaders();
   if (headers.Authorization) {
-    await fetch(`${API_BASE}/api/auth/logout`, {
+    await apiFetch(`/api/auth/logout`, {
       method: "POST",
       headers,
     }).catch(() => undefined);
@@ -378,7 +415,7 @@ export async function logoutUser(): Promise<void> {
 }
 
 export async function fetchGuestStatus(): Promise<GuestStatusResponse> {
-  const res = await fetch(`${API_BASE}/api/auth/guest`, {
+  const res = await apiFetch(`/api/auth/guest`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -386,13 +423,13 @@ export async function fetchGuestStatus(): Promise<GuestStatusResponse> {
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  const res = await fetch(`${API_BASE}/api/health`);
+  const res = await apiFetch(`/api/health`);
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as HealthResponse;
 }
 
 export async function listConversations(): Promise<ConversationSummary[]> {
-  const res = await fetch(`${API_BASE}/api/conversations`, {
+  const res = await apiFetch(`/api/conversations`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -400,7 +437,7 @@ export async function listConversations(): Promise<ConversationSummary[]> {
 }
 
 export async function getConversation(id: string): Promise<ConversationDetail> {
-  const res = await fetch(`${API_BASE}/api/conversations/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -408,7 +445,7 @@ export async function getConversation(id: string): Promise<ConversationDetail> {
 }
 
 export async function deleteConversation(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/conversations/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
@@ -416,7 +453,7 @@ export async function deleteConversation(id: string): Promise<void> {
 }
 
 export async function fetchMemoryState(): Promise<MemoryStateResponse> {
-  const res = await fetch(`${API_BASE}/api/memory`, {
+  const res = await apiFetch(`/api/memory`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
@@ -424,7 +461,7 @@ export async function fetchMemoryState(): Promise<MemoryStateResponse> {
 }
 
 export async function updateMemorySettings(enabled: boolean): Promise<MemoryStateResponse> {
-  const res = await fetch(`${API_BASE}/api/memory/settings`, {
+  const res = await apiFetch(`/api/memory/settings`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({ enabled }),
@@ -437,7 +474,7 @@ export async function saveMemoryItem(
   content: string,
   category: MemoryItem["category"] = "preference"
 ): Promise<MemoryItem> {
-  const res = await fetch(`${API_BASE}/api/memory`, {
+  const res = await apiFetch(`/api/memory`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({ content, category }),
@@ -447,7 +484,7 @@ export async function saveMemoryItem(
 }
 
 export async function deleteMemoryItem(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/memory/${encodeURIComponent(id)}`, {
+  const res = await apiFetch(`/api/memory/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
@@ -455,7 +492,7 @@ export async function deleteMemoryItem(id: string): Promise<void> {
 }
 
 export async function clearAllMemories(): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/memory`, {
+  const res = await apiFetch(`/api/memory`, {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
@@ -476,7 +513,7 @@ export async function generateAiImages(params: {
   provider: string;
   generation_ms: number;
 }> {
-  const res = await fetch(`${API_BASE}/api/images/generate`, {
+  const res = await apiFetch(`/api/images/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -582,7 +619,7 @@ export async function transcribeVoice(params: {
     form.append("request_id", params.requestId);
   }
 
-  const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
+  const res = await apiFetch(`/api/voice/transcribe`, {
     method: "POST",
     headers: getAuthHeaders(),
     body: form,
@@ -622,7 +659,7 @@ export async function sendVoiceTurn(params: {
     form.append("use_memory", String(params.useMemory));
   }
 
-  const res = await fetch(`${API_BASE}/api/voice/turn`, {
+  const res = await apiFetch(`/api/voice/turn`, {
     method: "POST",
     headers: getAuthHeaders(),
     body: form,
@@ -674,7 +711,7 @@ export async function streamTextTurn(params: {
       ? Math.max(0, tStart - params.submittedAtMs)
       : 0;
 
-  const res = await fetch(`${API_BASE}/api/chat/stream`, {
+  const res = await apiFetch(`/api/chat/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -811,7 +848,7 @@ export async function sendTextTurn(params: {
   requestId?: string;
   signal?: AbortSignal;
 }): Promise<TurnResponse> {
-  const res = await fetch(`${API_BASE}/api/chat/turn`, {
+  const res = await apiFetch(`/api/chat/turn`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
