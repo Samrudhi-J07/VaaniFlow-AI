@@ -68,6 +68,8 @@ class Settings(BaseSettings):
     # Authentication & Guest / Tier Access
     auth_secret: str = "vaaniflow-local-dev-secret-change-in-production"
     owner_email: str = ""
+    owner_bootstrap_password: str = ""
+    owner_name: str = "VaaniFlow Creator"
     google_client_id: str = ""
     guest_max_turns: int = 5
 

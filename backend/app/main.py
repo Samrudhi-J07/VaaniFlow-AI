@@ -20,6 +20,7 @@ from app.config import Settings, get_settings
 from app.db.database import init_db
 from app.db.repository import ConversationRepository
 from app.providers.factory import build_providers
+from app.services.auth_utils import hash_password
 from app.services.orchestrator import TurnOrchestrator
 
 logging.basicConfig(
@@ -76,6 +77,16 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         ):
             if field in saved_limits:
                 setattr(settings, field, int(saved_limits[field]))
+        if settings.owner_email.strip() and settings.owner_bootstrap_password.strip():
+            existing_owner = await repo.get_user_by_email(settings.owner_email)
+            if existing_owner is None:
+                await repo.create_user(
+                    name=settings.owner_name.strip() or "VaaniFlow Creator",
+                    email=settings.owner_email,
+                    password_hash=hash_password(settings.owner_bootstrap_password),
+                    provider="email",
+                    plan="creator",
+                )
         app.state.settings = settings
         app.state.repo = repo
         app.state.rate_limiter = SimpleRateLimiter(settings.rate_limit_per_minute)

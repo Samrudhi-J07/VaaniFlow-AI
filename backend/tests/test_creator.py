@@ -155,3 +155,29 @@ def test_creator_rbac_unlimited_access_and_admin_controls(test_settings) -> None
         assert new_limits.status_code == 200
         assert new_limits.json()["limits"]["free_daily_chat_limit"] == 25
         assert client.get("/api/auth/config").json()["guest_max_turns"] == 8
+
+
+def test_creator_bootstrap_seed_survives_fresh_database(tmp_path) -> None:
+    from app.config import Settings
+
+    s = Settings(
+        sqlite_db_path=str(tmp_path / "ephemeral.db"),
+        owner_email="founder@vaaniflow.ai",
+        owner_bootstrap_password="BootstrapOwnerPassword1!",
+        owner_name="Samrudhi Jadhav",
+    )
+    app = create_app(s)
+    with TestClient(app) as client:
+        login = client.post(
+            "/api/auth/login",
+            json={
+                "email": "founder@vaaniflow.ai",
+                "password": "BootstrapOwnerPassword1!",
+            },
+        )
+        assert login.status_code == 200
+        body = login.json()
+        assert body["user"]["role"] == "creator"
+        assert body["user"]["plan"] == "creator"
+        assert body["user"]["is_creator"] is True
+        assert body["user"]["name"] == "Samrudhi Jadhav"
