@@ -1,0 +1,155 @@
+"""Cryptographic helpers for password hashing, session tokens, challenges, and actor resolution."""
+
+from dataclasses import dataclass
+import hashlib
+import hmac
+import re
+import secrets
+import time
+from typing import Optional
+from fastapi import HTTPException, Request
+
+from app.models.schemas import UserProfile
+from app.services.plans import enrich_user_profile
+
+GUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+
+
+@dataclass
+class ActorContext:
+    """Resolved caller identity (authenticated user, guest session, or anonymous API client)."""
+
+    user: Optional[UserProfile] = None
+    is_guest: bool = False
+    guest_id: Optional[str] = None
+
+    @property
+    def user_id(self) -> Optional[str]:
+        return self.user.id if self.user else None
+
+    @property
+    def is_creator(self) -> bool:
+        return bool(self.user and self.user.role == "creator")
+
+
+def hash_password(password: str) -> str:
+    """Hash a user password using stdlib scrypt with a random 16-byte salt."""
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=32,
+    )
+    return f"scrypt${salt.hex()}${derived.hex()}"
+
+
+def verify_password(password: str, stored_hash: Optional[str]) -> bool:
+    """Constant-time password verification against a stored scrypt hash."""
+    if not stored_hash or not stored_hash.startswith("scrypt$"):
+        return False
+    parts = stored_hash.split("$")
+    if len(parts) != 3:
+        return False
+    try:
+        salt = bytes.fromhex(parts[1])
+        expected = bytes.fromhex(parts[2])
+    except ValueError:
+        return False
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=2**14,
+        r=8,
+        p=1,
+        dklen=32,
+    )
+    return hmac.compare_digest(derived, expected)
+
+
+def hash_token(raw_token: str) -> str:
+    """SHA-256 digest of a bearer session or reset code for safe SQLite lookup."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_human_challenge(secret: str) -> tuple[str, str, str]:
+    """Generate a lightweight signed arithmetic human check (challenge_id, question, token)."""
+    a = secrets.randbelow(8) + 2
+    b = secrets.randbelow(7) + 1
+    expected = str(a + b)
+    challenge_id = secrets.token_hex(8)
+    expires_at = int(time.time()) + 600
+    msg = f"{challenge_id}:{expected}:{expires_at}".encode("utf-8")
+    sig = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    token = f"{expires_at}.{sig}"
+    return challenge_id, f"What is {a} + {b}?", token
+
+
+def verify_human_challenge(
+    secret: str,
+    challenge_id: str,
+    answer: str,
+    token: str,
+) -> bool:
+    """Verify signed optional human challenge answer cleanly."""
+    if not challenge_id or not answer or not token or "." not in token:
+        return False
+    exp_str, provided_sig = token.split(".", 1)
+    try:
+        expires_at = int(exp_str)
+    except ValueError:
+        return False
+    if time.time() > expires_at:
+        return False
+    cleaned_answer = answer.strip()
+    msg = f"{challenge_id}:{cleaned_answer}:{expires_at}".encode("utf-8")
+    expected_sig = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(provided_sig, expected_sig)
+
+
+async def resolve_actor_from_request(
+    request: Request,
+    require_user: bool = False,
+) -> ActorContext:
+    """Extract authenticated UserProfile from Bearer header or Guest context from X-Guest-Session."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        raw_token = auth_header[7:].strip()
+        repo = getattr(request.app.state, "repo", None)
+        if not raw_token or repo is None:
+            raise HTTPException(status_code=401, detail="Invalid authentication session.")
+        user = await repo.get_user_by_session_token(hash_token(raw_token))
+        if user is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Your session has expired. Please sign in again.",
+            )
+        settings = getattr(request.app.state, "settings", None)
+        if settings is not None:
+            user = enrich_user_profile(settings, user)
+        return ActorContext(user=user, is_guest=False, guest_id=None)
+
+    if require_user:
+        raise HTTPException(
+            status_code=401,
+            detail="Please sign in to access your VaaniFlow account.",
+        )
+
+    guest_header = (request.headers.get("x-guest-session") or "").strip()
+    if guest_header and GUEST_ID_RE.match(guest_header):
+        return ActorContext(user=None, is_guest=True, guest_id=guest_header)
+
+    return ActorContext(user=None, is_guest=False, guest_id=None)
+
+
+async def require_creator(request: Request) -> ActorContext:
+    """Strict server-side RBAC check allowing access only to verified OWNER_EMAIL creator."""
+    actor = await resolve_actor_from_request(request, require_user=True)
+    if not actor.is_creator:
+        raise HTTPException(
+            status_code=403,
+            detail="Creator administrator privileges are required for this action.",
+        )
+    return actor

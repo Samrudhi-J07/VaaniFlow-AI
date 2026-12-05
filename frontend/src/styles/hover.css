@@ -1,0 +1,352 @@
+/*
+ * VaaniFlow Liquid Chrome (Emerald Green + Metallic Silver) Cursor-Following Glass System
+ * - Dual-layer fluid pointer tracking via CSS custom properties (`--vf-hx/y`, `--vf-tx/y`)
+ * - Dynamic velocity-based stretch, sheen rotation (`--vf-chrome-angle`), and energy boost
+ * - Clipped 1px metallic silver & emerald edge rim glint (`mask-composite: exclude`)
+ * - Tactile 3D elevation on `.vf-hover` and `.vf-tilt-card` with zero React re-renders
+ * - Disabled cleanly on touch devices and `prefers-reduced-motion: reduce`
+ */
+
+.vf-hover,
+.vf-hover-panel {
+  isolation: isolate;
+  overflow: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    filter 200ms ease,
+    color 180ms ease;
+}
+
+.vf-hover:not(.absolute):not(.fixed),
+.vf-hover-panel:not(.absolute):not(.fixed) {
+  position: relative;
+}
+
+.vf-hover {
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+:where(.vf-hover, .vf-hover-panel) > :not(.absolute):not(.fixed) {
+  position: relative;
+  z-index: 1;
+}
+
+/* Reflection layers never intercept pointer clicks or text selection */
+.vf-hover::before,
+.vf-hover::after,
+.vf-hover-panel::before,
+.vf-hover-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Layer 1: Primary liquid silver-chrome + emerald radial light + trailing secondary emerald wake + dynamic chrome sweep */
+.vf-hover::before,
+.vf-hover-panel::before {
+  z-index: 0;
+  background:
+    radial-gradient(
+      calc(var(--vf-glow-size, 150px) * var(--vf-stretch-x, 1))
+        calc(var(--vf-glow-size, 150px) * 0.86 * var(--vf-stretch-y, 1))
+        at var(--vf-hx, 50%) var(--vf-hy, 50%),
+      rgba(255, 255, 255, calc(var(--vf-white-alpha, 0.16) + var(--vf-move-energy, 0) * 0.1)) 0%,
+      rgba(226, 232, 240, calc(var(--vf-silver-alpha, 0.16) + var(--vf-move-energy, 0) * 0.08)) 18%,
+      rgba(52, 211, 153, calc(var(--vf-emerald-alpha, 0.18) + var(--vf-move-energy, 0) * 0.09)) 42%,
+      rgba(16, 185, 129, 0.05) 70%,
+      transparent 88%
+    ),
+    radial-gradient(
+      calc(var(--vf-trail-size, 210px))
+        calc(var(--vf-trail-size, 210px))
+        at var(--vf-tx, 50%) var(--vf-ty, 50%),
+      rgba(110, 231, 183, var(--vf-trail-emerald, 0.13)) 0%,
+      rgba(203, 213, 225, var(--vf-trail-silver, 0.08)) 38%,
+      transparent 78%
+    ),
+    linear-gradient(
+      var(--vf-chrome-angle, 128deg),
+      transparent 20%,
+      rgba(241, 245, 249, calc(0.05 + var(--vf-move-energy, 0) * 0.05)) 48%,
+      rgba(52, 211, 153, calc(0.06 + var(--vf-move-energy, 0) * 0.04)) 56%,
+      transparent 82%
+    );
+}
+
+/* Layer 2: Precision 1px brushed-silver & emerald perimeter specular edge glint */
+.vf-hover::after,
+.vf-hover-panel::after {
+  z-index: 2;
+  padding: 1px;
+  background: radial-gradient(
+    calc(var(--vf-rim-size, 155px) * var(--vf-stretch-x, 1))
+      calc(var(--vf-rim-size, 155px) * var(--vf-stretch-y, 1))
+      at var(--vf-hx, 50%) var(--vf-hy, 50%),
+    rgba(255, 255, 255, calc(var(--vf-rim-white, 0.56) + var(--vf-move-energy, 0) * 0.14)) 0%,
+    rgba(226, 232, 240, calc(var(--vf-rim-silver, 0.44) + var(--vf-move-energy, 0) * 0.1)) 24%,
+    rgba(110, 231, 183, calc(var(--vf-rim-emerald, 0.42) + var(--vf-move-energy, 0) * 0.1)) 52%,
+    rgba(255, 255, 255, 0.05) 78%,
+    transparent 100%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* Large Interactive Glass Panels (Sidebars, Composer Capsule, Hero Explore Card, Transcript Studio) */
+.vf-hover-panel {
+  --vf-glow-size: 280px;
+  --vf-trail-size: 360px;
+  --vf-rim-size: 260px;
+  --vf-white-alpha: 0.09;
+  --vf-silver-alpha: 0.11;
+  --vf-emerald-alpha: 0.12;
+  --vf-trail-emerald: 0.09;
+  --vf-trail-silver: 0.06;
+  --vf-rim-white: 0.42;
+  --vf-rim-silver: 0.34;
+  --vf-rim-emerald: 0.36;
+}
+
+.vf-hover-input {
+  --vf-glow-size: 240px;
+  --vf-trail-size: 310px;
+  --vf-rim-size: 220px;
+  --vf-white-alpha: 0.11;
+  --vf-silver-alpha: 0.13;
+  --vf-emerald-alpha: 0.14;
+  --vf-trail-emerald: 0.11;
+  --vf-trail-silver: 0.07;
+  --vf-rim-white: 0.5;
+  --vf-rim-silver: 0.38;
+  --vf-rim-emerald: 0.42;
+}
+
+/* Keyboard Focus State */
+.vf-hover:focus-visible {
+  outline: 2px solid rgba(110, 231, 183, 0.85);
+  outline-offset: 2px;
+}
+
+/* Control Tiers */
+.vf-hover-icon {
+  --vf-hover-lift: -2px;
+  --vf-hover-scale: 1.04;
+  --vf-glow-size: 98px;
+  --vf-trail-size: 130px;
+  --vf-rim-size: 92px;
+  --vf-white-alpha: 0.18;
+  --vf-silver-alpha: 0.18;
+  --vf-emerald-alpha: 0.13;
+  --vf-trail-emerald: 0.11;
+  --vf-trail-silver: 0.08;
+  --vf-rim-white: 0.62;
+  --vf-rim-silver: 0.5;
+  --vf-rim-emerald: 0.32;
+  --vf-hover-shadow:
+    0 9px 20px rgba(0, 0, 0, 0.44),
+    0 0 14px rgba(226, 232, 240, 0.12);
+}
+
+.vf-hover-chip {
+  --vf-hover-lift: -2px;
+  --vf-hover-scale: 1.028;
+  --vf-glow-size: 145px;
+  --vf-trail-size: 190px;
+  --vf-rim-size: 138px;
+  --vf-white-alpha: 0.15;
+  --vf-silver-alpha: 0.15;
+  --vf-emerald-alpha: 0.17;
+  --vf-trail-emerald: 0.13;
+  --vf-trail-silver: 0.08;
+  --vf-rim-white: 0.56;
+  --vf-rim-silver: 0.46;
+  --vf-rim-emerald: 0.38;
+  --vf-hover-shadow:
+    0 11px 26px rgba(0, 0, 0, 0.48),
+    0 0 18px rgba(52, 211, 153, 0.13),
+    inset 0 1px 0 rgba(241, 245, 249, 0.18);
+}
+
+.vf-hover-primary {
+  --vf-hover-lift: -3px;
+  --vf-hover-scale: 1.035;
+  --vf-glow-size: 175px;
+  --vf-trail-size: 220px;
+  --vf-rim-size: 160px;
+  --vf-white-alpha: 0.22;
+  --vf-silver-alpha: 0.2;
+  --vf-emerald-alpha: 0.22;
+  --vf-trail-emerald: 0.15;
+  --vf-trail-silver: 0.1;
+  --vf-rim-white: 0.68;
+  --vf-rim-silver: 0.54;
+  --vf-rim-emerald: 0.46;
+  --vf-hover-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.54),
+    0 0 24px rgba(16, 185, 129, 0.26),
+    inset 0 1px 0 rgba(248, 250, 252, 0.3);
+}
+
+.vf-hover-mic {
+  --vf-hover-lift: -3px;
+  --vf-hover-scale: 1.04;
+  --vf-glow-size: 112px;
+  --vf-trail-size: 145px;
+  --vf-rim-size: 105px;
+  --vf-white-alpha: 0.24;
+  --vf-silver-alpha: 0.22;
+  --vf-emerald-alpha: 0.18;
+  --vf-trail-emerald: 0.14;
+  --vf-trail-silver: 0.1;
+  --vf-rim-white: 0.72;
+  --vf-rim-silver: 0.58;
+  --vf-rim-emerald: 0.45;
+  --vf-hover-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.52),
+    0 0 20px rgba(20, 184, 166, 0.28),
+    inset 0 1px 0 rgba(248, 250, 252, 0.34);
+}
+
+.vf-hover-card {
+  --vf-hover-lift: -3px;
+  --vf-hover-scale: 1.02;
+  --vf-glow-size: 220px;
+  --vf-trail-size: 280px;
+  --vf-rim-size: 200px;
+  --vf-white-alpha: 0.13;
+  --vf-silver-alpha: 0.14;
+  --vf-emerald-alpha: 0.18;
+  --vf-trail-emerald: 0.14;
+  --vf-trail-silver: 0.08;
+  --vf-rim-white: 0.52;
+  --vf-rim-silver: 0.42;
+  --vf-rim-emerald: 0.46;
+  --vf-hover-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.54),
+    0 0 22px rgba(16, 185, 129, 0.14),
+    inset 0 1px 0 rgba(241, 245, 249, 0.18);
+}
+
+.vf-hover-nav {
+  --vf-hover-lift: -2px;
+  --vf-hover-scale: 1.018;
+  --vf-glow-size: 185px;
+  --vf-trail-size: 235px;
+  --vf-rim-size: 165px;
+  --vf-white-alpha: 0.11;
+  --vf-silver-alpha: 0.12;
+  --vf-emerald-alpha: 0.19;
+  --vf-trail-emerald: 0.14;
+  --vf-trail-silver: 0.07;
+  --vf-rim-white: 0.44;
+  --vf-rim-silver: 0.36;
+  --vf-rim-emerald: 0.45;
+  --vf-hover-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.42),
+    0 0 16px rgba(16, 185, 129, 0.12),
+    inset 0 1px 0 rgba(241, 245, 249, 0.14);
+}
+
+/* Desktop fine-pointer hover elevation, 3D tilt, and continuous reflection reveal */
+@media (hover: hover) and (pointer: fine) {
+  .vf-hover:hover:not(:disabled):not([aria-disabled="true"]) {
+    transform: translate3d(0, var(--vf-hover-lift, -2px), 0)
+      scale(var(--vf-hover-scale, 1.025));
+    box-shadow: var(--vf-hover-shadow);
+    will-change: transform;
+  }
+
+  .vf-hover.vf-tilt-card:hover:not(:disabled):not([aria-disabled="true"]) {
+    transform: perspective(760px)
+      rotateX(var(--vf-rx, 0deg))
+      rotateY(var(--vf-ry, 0deg))
+      translate3d(0, var(--vf-hover-lift, -3px), 0)
+      scale(var(--vf-hover-scale, 1.02));
+  }
+
+  .vf-hover-panel.vf-tilt-card:hover {
+    transform: perspective(900px)
+      rotateX(var(--vf-rx, 0deg))
+      rotateY(var(--vf-ry, 0deg))
+      translate3d(0, -1px, 0);
+  }
+
+  .vf-hover:hover:not(:disabled):not([aria-disabled="true"])::before,
+  .vf-hover:hover:not(:disabled):not([aria-disabled="true"])::after,
+  .vf-hover-panel:hover::before,
+  .vf-hover-panel:hover::after,
+  .vf-hover[data-vf-active="true"]::before,
+  .vf-hover[data-vf-active="true"]::after,
+  .vf-hover-panel[data-vf-active="true"]::before,
+  .vf-hover-panel[data-vf-active="true"]::after {
+    opacity: var(--vf-reflect-opacity, 1);
+  }
+
+  .vf-hover-nav:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: rgba(16, 185, 129, 0.09);
+  }
+}
+
+/* Tactile Press / Click Feedback */
+.vf-hover:active:not(:disabled):not([aria-disabled="true"]) {
+  transform: translate3d(0, 0px, 0) scale(0.98);
+  transition-duration: 90ms;
+}
+
+/* Strictly suppress hover/glow on disabled controls */
+.vf-hover:disabled,
+.vf-hover[aria-disabled="true"] {
+  cursor: not-allowed;
+  transform: none !important;
+  will-change: auto;
+}
+
+.vf-hover:disabled::before,
+.vf-hover:disabled::after,
+.vf-hover[aria-disabled="true"]::before,
+.vf-hover[aria-disabled="true"]::after {
+  opacity: 0 !important;
+}
+
+/* Disable cursor-following lighting and lift on touch devices */
+@media (hover: none), (pointer: coarse) {
+  .vf-hover::before,
+  .vf-hover::after,
+  .vf-hover-panel::before,
+  .vf-hover-panel::after {
+    display: none;
+  }
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .vf-hover,
+  .vf-hover::before,
+  .vf-hover::after,
+  .vf-hover-panel,
+  .vf-hover-panel::before,
+  .vf-hover-panel::after {
+    transition: none !important;
+  }
+
+  .vf-hover:hover,
+  .vf-hover:active,
+  .vf-hover-panel:hover {
+    transform: none !important;
+  }
+
+  .vf-hover::before,
+  .vf-hover::after,
+  .vf-hover-panel::before,
+  .vf-hover-panel::after {
+    display: none;
+  }
+}

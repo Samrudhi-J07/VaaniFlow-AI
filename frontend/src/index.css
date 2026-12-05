@@ -1,0 +1,17 @@
+@import "tailwindcss";
+@import "./styles/tokens.css";
+@import "./styles/environment.css";
+@import "./styles/orb.css";
+@import "./styles/panels.css";
+@import "./styles/hover.css";
+@import "./styles/motion.css";
+
+@layer base {
+  html,
+  body {
+    background-color: var(--vf-bg-deep);
+    color: #f8fafc;
+    overflow-x: hidden;
+    font-family: "Inter", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  }
+}

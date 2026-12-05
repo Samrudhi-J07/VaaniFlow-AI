@@ -1,0 +1,254 @@
+.vf-floating-panel {
+  background: linear-gradient(
+    165deg,
+    rgba(12, 25, 21, 0.62) 0%,
+    rgba(6, 13, 11, 0.72) 100%
+  );
+  backdrop-filter: blur(var(--vf-blur));
+  -webkit-backdrop-filter: blur(var(--vf-blur));
+  border: 1px solid rgba(244, 247, 245, 0.085);
+  border-radius: var(--vf-radius-panel);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.66),
+    0 2px 12px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(244, 247, 245, 0.13),
+    inset 0 0 32px rgba(16, 185, 129, 0.04);
+}
+
+.vf-glass-tile {
+  background: linear-gradient(
+    158deg,
+    rgba(14, 30, 26, 0.66) 0%,
+    rgba(7, 15, 13, 0.76) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(244, 247, 245, 0.08);
+  border-radius: var(--vf-radius-card);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.44),
+    0 2px 8px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(244, 247, 245, 0.09);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+/* Hover elevation on clickable glass tiles is governed by `.vf-hover-card`
+   so non-interactive prose articles and read-only cards do not falsely float. */
+.vf-glass-tile:is(button, a):hover {
+  border-color: rgba(110, 231, 183, 0.34);
+}
+
+.vf-glass-capsule {
+  background: linear-gradient(
+    162deg,
+    rgba(13, 27, 23, 0.74) 0%,
+    rgba(6, 12, 11, 0.88) 100%
+  );
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  border: 1px solid rgba(244, 247, 245, 0.11);
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.68),
+    0 4px 18px rgba(0, 0, 0, 0.38),
+    0 0 28px rgba(16, 185, 129, 0.07),
+    inset 0 1px 0 rgba(244, 247, 245, 0.14);
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.vf-prompt-chip {
+  background: linear-gradient(
+    148deg,
+    rgba(13, 28, 24, 0.64) 0%,
+    rgba(7, 15, 13, 0.76) 100%
+  );
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(244, 247, 245, 0.09);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(244, 247, 245, 0.09);
+}
+
+.vf-prompt-chip:hover {
+  border-color: rgba(110, 231, 183, 0.34);
+}
+
+/* ============================================================================
+   Left & Right 3D Emerald-Silver Glassmorphism Side Panels (Scoped)
+   ============================================================================ */
+
+@keyframes vfSideRevealLeft {
+  from {
+    opacity: 0;
+    transform: translate3d(-12px, 4px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vfSideRevealRight {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 4px, 0) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes vfStaggerReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes vfMiniWaveBar {
+  0%, 100% {
+    transform: scaleY(0.45);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.vf-side-panel {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(
+      152deg,
+      rgba(16, 42, 34, 0.56) 0%,
+      rgba(9, 24, 20, 0.68) 46%,
+      rgba(5, 13, 11, 0.82) 100%
+    );
+  backdrop-filter: blur(26px) saturate(135%);
+  -webkit-backdrop-filter: blur(26px) saturate(135%);
+  border: 1px solid rgba(214, 232, 224, 0.13);
+  border-radius: var(--vf-radius-panel);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.72),
+    0 6px 20px rgba(0, 0, 0, 0.44),
+    0 0 38px rgba(16, 185, 129, 0.08),
+    inset 0 1px 0 rgba(241, 245, 249, 0.16),
+    inset 0 0 32px rgba(52, 211, 153, 0.045);
+}
+
+.vf-side-panel-left {
+  animation: vfSideRevealLeft 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.vf-side-panel-right {
+  animation: vfSideRevealRight 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Sophisticated translucent glass card inside sidebars */
+.vf-side-card {
+  background: linear-gradient(
+    154deg,
+    rgba(18, 40, 34, 0.56) 0%,
+    rgba(8, 19, 16, 0.74) 100%
+  );
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(226, 232, 240, 0.095);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.38),
+    0 1px 4px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(241, 245, 249, 0.12);
+}
+
+.vf-side-card:hover {
+  border-color: rgba(110, 231, 183, 0.34);
+}
+
+.vf-side-card-active {
+  background: linear-gradient(
+    148deg,
+    rgba(16, 185, 129, 0.22) 0%,
+    rgba(12, 36, 29, 0.78) 54%,
+    rgba(226, 232, 240, 0.065) 100%
+  );
+  border-color: rgba(110, 231, 183, 0.44);
+  box-shadow:
+    0 14px 30px rgba(0, 0, 0, 0.48),
+    0 0 20px rgba(16, 185, 129, 0.14),
+    inset 0 1px 0 rgba(241, 245, 249, 0.2);
+}
+
+/* Main AI Insights hero & layered insight containers */
+.vf-insight-hero-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    150deg,
+    rgba(20, 48, 40, 0.64) 0%,
+    rgba(10, 25, 21, 0.76) 55%,
+    rgba(6, 15, 13, 0.86) 100%
+  );
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(214, 232, 224, 0.16);
+  box-shadow:
+    0 18px 38px rgba(0, 0, 0, 0.5),
+    0 0 26px rgba(16, 185, 129, 0.09),
+    inset 0 1px 0 rgba(248, 250, 252, 0.18),
+    inset 0 0 24px rgba(52, 211, 153, 0.05);
+}
+
+/* Search field inside left sidebar */
+.vf-side-search {
+  background: linear-gradient(
+    160deg,
+    rgba(8, 19, 16, 0.72) 0%,
+    rgba(5, 12, 10, 0.84) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.1);
+  box-shadow:
+    inset 0 1px 0 rgba(241, 245, 249, 0.08),
+    0 6px 16px rgba(0, 0, 0, 0.28);
+  transition:
+    border-color 200ms ease,
+    box-shadow 220ms ease,
+    background-color 200ms ease;
+}
+
+.vf-side-search:focus-within {
+  border-color: rgba(110, 231, 183, 0.45);
+  box-shadow:
+    0 0 22px rgba(16, 185, 129, 0.16),
+    inset 0 1px 0 rgba(241, 245, 249, 0.15);
+}
+
+.vf-mini-wave-bar {
+  transform-origin: center bottom;
+  animation: vfMiniWaveBar 2.2s ease-in-out infinite;
+}
+
+.vf-stagger-item {
+  animation: vfStaggerReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vf-side-panel-left,
+  .vf-side-panel-right,
+  .vf-stagger-item,
+  .vf-mini-wave-bar {
+    animation: none !important;
+  }
+  .vf-side-panel::before {
+    display: none;
+  }
+}
