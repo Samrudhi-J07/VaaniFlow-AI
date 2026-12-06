@@ -11,85 +11,81 @@
 </p>
 
 <p align="center">
-  <a href="https://vaani-flow-ai.vercel.app">🌐 Live Demo</a> ·
-  <a href="https://github.com/Samrudhi-J07/VaaniFlow-AI">💻 GitHub Repository</a>
+  <a href="https://vaani-flow-ai.vercel.app/">🌐 Live Demo</a> ·
+  <a href="https://github.com/Samrudhi-J07/VaaniFlow-AI">💻 GitHub Repository</a> ·
+  <a href="https://drive.google.com/file/d/1YjLwT_rwe5IfjBZjWEq_Xwws1xBrI2uk/view?usp=sharing">🎥 Demo Video</a> ·
+  <a href="https://drive.google.com/file/d/1UGDGoBj0PsNFNBnuJfj3stNJs7ZIh7-f/view?usp=sharing">📊 Pitch Deck</a>
 </p>
 
 ---
 
 ## 🌟 Overview
 
-**VaaniFlow AI** is a multilingual, voice-first intelligent assistant designed to make human–AI interaction natural, expressive, and accessible.
+**VaaniFlow AI** is a multilingual, voice-first intelligent assistant designed to make human–AI interaction more natural, expressive, and accessible.
 
-It brings real-time voice interaction, speech transcription, AI-powered conversations, web search, image generation, conversation management, authentication, and prepaid memberships into a unified application built with **React and FastAPI**.
+Built using **React, TypeScript, and FastAPI**, it combines conversational AI, speech recognition, text-to-speech, web search, image generation, authentication, conversation management, and prepaid memberships in a unified application.
 
-Instead of relying solely on text prompts, VaaniFlow makes speaking the primary interface for interacting with AI.
-
----
+Rather than relying exclusively on text prompts, VaaniFlow makes voice a primary interface for interacting with AI, creating a more intuitive and engaging conversational experience.
 
 ## ✨ Features
 
 | Feature | Description |
 |---|---|
 | 🎙️ Voice-First Interaction | Interactive voice assistant with listening, processing, and speaking states |
-| 🌍 Multilingual Support | Conversations in English, Hindi, Marathi, Hinglish, and Minglish |
-| 🧠 AI Conversations | Streaming intelligent responses powered by Google Gemini |
-| 🗣️ Speech Recognition | Voice transcription using configurable speech providers |
+| 🌍 Multilingual Conversations | Supports English, Hindi, Marathi, Hinglish, and Minglish |
+| 🧠 AI Conversations | Streaming AI responses powered by Google Gemini |
+| 🗣️ Speech Recognition | Speech-to-text transcription through configurable providers |
 | 🔊 Text-to-Speech | Spoken AI responses using Edge TTS |
-| ⚡ Instant Interruption | Barge-in support to interrupt ongoing speech |
-| 🔎 Web Search | Search-assisted responses through Tavily or DuckDuckGo |
+| ⚡ Barge-In | Interrupt ongoing AI speech and continue the conversation |
+| 🔎 Web Search | Search-assisted responses using Tavily or DuckDuckGo |
 | 🎨 AI Image Studio | AI-powered image generation |
 | 💬 Conversation Management | Search, rename, pin, delete, and export conversations |
 | 🔐 Authentication | Email/password, Google OAuth, and guest access |
-| 🧩 Conversation Memory | Optional memory functionality |
-| 💳 INR Memberships | Razorpay-powered prepaid plans with server-side verification |
-| 🛡️ Creator Dashboard | Administrative functionality for the project owner |
-| 📱 Responsive UI | Modern glassmorphism interface with interactive Three.js voice visualization |
+| 🧩 Conversation Memory | Optional conversational memory |
+| 💳 Membership System | Razorpay-integrated prepaid membership plans |
+| 🛡️ Creator Dashboard | Owner-configured administrative functionality |
+| 📱 Responsive Interface | Glassmorphism UI with interactive Three.js voice visualization |
 
 ---
 
+## 🎥 Project Demo
+
+**Explore VaaniFlow AI in action:**
+
+- 🌐 [Try the Live Application](https://vaani-flow-ai.vercel.app/)
+- 🎥 [Watch the Demo Video](https://drive.google.com/file/d/1YjLwT_rwe5IfjBZjWEq_Xwws1xBrI2uk/view?usp=sharing)
+- 📊 [View the Pitch Deck](https://drive.google.com/file/d/1UGDGoBj0PsNFNBnuJfj3stNJs7ZIh7-f/view?usp=sharing)
+
 ## 🖼️ Application Preview
+
+<p align="center">
+  <img src="docs/screenshots/vaaniflow-dashboard.png" alt="VaaniFlow AI Dashboard" width="90%">
+</p>
 
 <p align="center">
   <em>VaaniFlow AI — Voice-driven conversational intelligence</em>
 </p>
 
-<!-- Add screenshots or GIFs from your deployed application below -->
-
-<p align="center">
-  <img src="docs/screenshots/vaaniflow-dashboard.png" alt="VaaniFlow AI Dashboard" width="85%">
-</p>
-
-<p align="center">
-  <em>Dashboard preview — replace the image path with your actual screenshot.</em>
-</p>
-
-### Experience the Interface
-
-- 🎧 Voice interaction and transcription
-- 💬 Streaming AI conversation
-- 🌐 Search-assisted intelligence
-- 🎨 AI Image Studio
-- 💎 Plans and pricing
+> Replace the screenshot above with an actual image saved at `docs/screenshots/vaaniflow-dashboard.png`.
 
 ---
 
-## 🏗️ Architecture
+## 🏗️ System Architecture
 
 ```mermaid
 flowchart TD
-    A["User"] --> B["React + TypeScript Frontend"]
-    B --> C["VoiceOrb & Conversation UI"]
-    C --> D["FastAPI Backend"]
-    D --> E["AI Provider Adapters"]
-    E --> F["LLM"]
-    E --> G["Speech Recognition"]
-    E --> H["Text-to-Speech"]
-    E --> I["Web Search"]
-    E --> J["Image Generation"]
-    D --> K["SQLite Persistence"]
-    D --> L["Authentication & Entitlements"]
-    D --> M["Razorpay Billing"]
+    A[User] --> B[React + TypeScript Frontend]
+    B --> C[VoiceOrb & Conversation UI]
+    C --> D[FastAPI Backend]
+    D --> E[AI Provider Adapters]
+    E --> F[LLM Provider]
+    E --> G[Speech Recognition]
+    E --> H[Text-to-Speech]
+    E --> I[Web Search]
+    E --> J[Image Generation]
+    D --> K[SQLite Persistence]
+    D --> L[Authentication & Entitlements]
+    D --> M[Razorpay Billing]
 ```
 
 ### Frontend
@@ -124,17 +120,17 @@ flowchart TD
 
 ## 🧩 Modular Provider Architecture
 
-VaaniFlow uses configurable provider adapters to separate AI capabilities from application logic.
+VaaniFlow uses a configurable provider architecture to separate AI capabilities from core application logic.
 
 | Provider Interface | Responsibility |
 |---|---|
 | `LLMProvider` | AI response generation |
 | `STTProvider` | Speech-to-text transcription |
-| `TTSProvider` | Text-to-speech generation |
-| `SearchProvider` | Web search |
+| `TTSProvider` | Text-to-speech synthesis |
+| `SearchProvider` | Web search integration |
 | `ImageGenerationProvider` | AI image generation |
 
-Configure providers through environment variables:
+Example provider configuration:
 
 ```env
 LLM_PROVIDER=gemini
@@ -143,13 +139,13 @@ TTS_PROVIDER=edge
 SEARCH_PROVIDER=ddg
 ```
 
-Supported alternatives depend on the provider implementations configured in the project.
+Alternative providers depend on the implementations available in the project.
 
 ---
 
 ## 💳 Membership Plans
 
-VaaniFlow supports prepaid memberships with server-side entitlement enforcement.
+VaaniFlow includes prepaid membership plans with backend-enforced usage entitlements.
 
 | Plan | Price | Chat Limit | Image Limit |
 |---|---:|---:|---:|
@@ -162,21 +158,23 @@ VaaniFlow supports prepaid memberships with server-side entitlement enforcement.
 
 Guest access is limited to five total turns.
 
-> Membership limits and privileges are enforced on the backend, not trusted solely to the frontend.
+> Usage limits and privileges are validated on the backend rather than relying exclusively on frontend restrictions.
 
 ---
 
-## 🔐 Security Highlights
+## 🔐 Security
 
-- API credentials remain server-side.
-- Sensitive environment variables are excluded from frontend bundles.
-- Razorpay checkout signatures are verified server-side.
-- Webhook events are validated using HMAC verification.
-- Conversation data is scoped to authenticated users.
-- Entitlements are checked centrally.
-- Creator access is granted through server-side owner configuration.
+Security considerations implemented in the application include:
 
-**Never commit `.env` files, API keys, OAuth secrets, or payment secrets to GitHub.**
+- Server-side handling of sensitive API credentials.
+- Exclusion of private environment variables from frontend bundles.
+- Razorpay checkout signature verification.
+- Webhook HMAC validation.
+- User-scoped conversation access.
+- Centralized entitlement enforcement.
+- Server-side creator authorization.
+
+**Never commit `.env` files, API keys, OAuth secrets, or payment credentials to version control.**
 
 ---
 
@@ -196,7 +194,7 @@ git clone https://github.com/Samrudhi-J07/VaaniFlow-AI.git
 cd VaaniFlow-AI
 ```
 
-### 2. Configure the Backend
+### 2. Set Up the Backend
 
 ```powershell
 cd backend
@@ -206,9 +204,7 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Configure your `backend/.env` with the required credentials.
-
-Example:
+Configure your backend environment variables in `backend/.env`.
 
 ```env
 GEMINI_API_KEY=your_gemini_api_key
@@ -232,9 +228,9 @@ Start the backend:
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 3. Configure the Frontend
+### 3. Set Up the Frontend
 
-Open a new terminal:
+Open another terminal:
 
 ```powershell
 cd frontend
@@ -243,19 +239,19 @@ npm install
 npm run dev
 ```
 
+Configure the frontend API base URL according to `frontend/.env.example`.
+
 Open:
 
 ```text
 http://localhost:5173
 ```
 
-Configure the frontend API base URL according to the variables documented in `frontend/.env.example`.
-
 ---
 
-## 💰 Razorpay Configuration
+## 💰 Razorpay Integration
 
-VaaniFlow integrates Razorpay Standard Checkout using prepaid membership durations.
+VaaniFlow integrates Razorpay Standard Checkout for prepaid membership purchases.
 
 ### Test Mode Setup
 
@@ -264,13 +260,13 @@ VaaniFlow integrates Razorpay Standard Checkout using prepaid membership duratio
 3. Configure the backend environment variables.
 4. Set up the webhook endpoint:
 
-```text
-/api/billing/webhook/razorpay
-```
+   ```text
+   /api/billing/webhook/razorpay
+   ```
 
 5. Configure the required payment events.
-6. Test checkout, signature verification, entitlement activation, and webhook handling.
-7. Switch to Live Mode only after completing verification and account activation requirements.
+6. Test checkout, payment signature verification, webhook handling, and entitlement activation.
+7. Switch to Live Mode only after completing account verification and activation requirements.
 
 For local webhook testing, use a secure tunneling service such as ngrok.
 
@@ -278,7 +274,7 @@ For local webhook testing, use a secure tunneling service such as ngrok.
 
 ## 🧪 Testing
 
-### Backend
+### Backend Tests
 
 ```powershell
 cd backend
@@ -323,25 +319,26 @@ VaaniFlow-AI/
 └── README.md
 ```
 
-*Directory names may vary depending on the current repository layout.*
+*Directory names may vary depending on the current repository implementation.*
 
 ---
 
 ## 🔮 Future Scope
 
-- Expanded Indian-language support
-- Improved voice naturalness and conversational latency
-- More interchangeable AI providers
-- Advanced personalized assistant workflows
-- Enhanced accessibility and voice-first experiences
+- Expanded Indian language support.
+- More natural speech synthesis and reduced conversational latency.
+- Additional interchangeable AI providers.
+- Personalized AI workflows and assistant capabilities.
+- Improved accessibility and voice-first interaction.
+- Advanced conversational context and memory.
 
 ---
 
 ## 🎯 Vision
 
-VaaniFlow AI aims to make AI interaction feel less like typing into a tool and more like having a natural conversation.
+VaaniFlow AI aims to transform AI interaction from typing into a tool to having a natural conversation.
 
-**A multilingual, expressive, and accessible AI experience—powered by your voice.**
+**A multilingual, expressive, and accessible AI experience — powered by your voice.**
 
 ---
 
@@ -351,10 +348,15 @@ VaaniFlow AI aims to make AI interaction feel less like typing into a tool and m
 
 AI & Data Science | AI/ML | Generative AI | Full-Stack AI Applications
 
-[GitHub](https://github.com/Samrudhi-J07) · [Portfolio](https://samrudhi-j07.github.io/portfolio/)
+- [GitHub](https://github.com/Samrudhi-J07)
+- [Portfolio](https://samrudhi-j07.github.io/portfolio/)
 
 ---
 
 <p align="center">
   ⭐ If you find VaaniFlow AI interesting, consider starring the repository!
+</p>
+
+<p align="center">
+  <strong>Built with ❤️ for a more conversational AI future.</strong>
 </p>
