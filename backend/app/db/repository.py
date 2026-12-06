@@ -2,7 +2,8 @@
 
 from datetime import datetime, timedelta, timezone
 import json
-from typing import Optional
+import re
+from typing import Literal, Optional
 import uuid
 
 from app.db.database import get_connection
@@ -31,6 +32,46 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _build_auto_title(first_user_message: str) -> str:
+    snippet = " ".join(first_user_message.strip().split())
+    if not snippet:
+        return ""
+    cleaned = re.sub(
+        r"^(?:hey\s+vaaniflow[,:\s]+|hi\s+vaaniflow[,:\s]+|please\s+|can\s+you\s+|could\s+you\s+)",
+        "",
+        snippet,
+        flags=re.IGNORECASE,
+    ).strip()
+    candidate = cleaned if len(cleaned) >= 8 else snippet
+    if len(candidate) > 52:
+        cut = candidate[:52]
+        last_space = cut.rfind(" ")
+        if last_space >= 20:
+            cut = cut[:last_space]
+        candidate = cut.rstrip(" ,;:-") + "..."
+    if candidate and candidate[0].isascii() and candidate[0].islower():
+        candidate = candidate[0].upper() + candidate[1:]
+    return candidate
+
+
+def _extract_match_snippet(content: str, query: str, radius: int = 44) -> str:
+    collapsed = " ".join(content.split())
+    if not collapsed:
+        return ""
+    idx = collapsed.lower().find(query.lower())
+    if idx < 0:
+        return collapsed[:96] + ("..." if len(collapsed) > 96 else "")
+    start = max(0, idx - radius)
+    end = min(len(collapsed), idx + len(query) + radius)
+    prefix = "..." if start > 0 else ""
+    suffix = "..." if end < len(collapsed) else ""
+    return f"{prefix}{collapsed[start:end]}{suffix}"
+
+
 class ConversationRepository:
     """Data-access layer for conversations, turn messages, and opt-in memories."""
 
@@ -45,21 +86,28 @@ class ConversationRepository:
     ) -> ConversationSummary:
         conv_id = str(uuid.uuid4())
         now = _utc_now()
-        clean_title = title.strip() or "New Conversation"
+        clean_title = " ".join(title.strip().split()) or "New Conversation"
+        is_custom = 1 if clean_title != "New Conversation" else 0
         conn = await get_connection(self.db_path)
         try:
             await conn.execute(
                 """
-                INSERT INTO conversations (id, user_id, title, preferred_language, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO conversations (
+                    id, user_id, title, preferred_language,
+                    is_pinned, pinned_at, title_is_custom, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, 0, NULL, ?, ?, ?)
                 """,
-                (conv_id, user_id, clean_title, preferred_language, now, now),
+                (conv_id, user_id, clean_title, preferred_language, is_custom, now, now),
             )
             await conn.commit()
             return ConversationSummary(
                 id=conv_id,
                 title=clean_title,
                 preferred_language=preferred_language,
+                is_pinned=False,
+                pinned_at=None,
+                title_is_custom=bool(is_custom),
                 created_at=now,
                 updated_at=now,
                 message_count=0,
@@ -67,61 +115,134 @@ class ConversationRepository:
         finally:
             await conn.close()
 
+    @staticmethod
+    def _row_to_summary(row) -> ConversationSummary:
+        keys = row.keys()
+        return ConversationSummary(
+            id=row["id"],
+            title=row["title"],
+            preferred_language=row["preferred_language"],
+            is_pinned=bool(row["is_pinned"]) if "is_pinned" in keys else False,
+            pinned_at=row["pinned_at"] if "pinned_at" in keys else None,
+            title_is_custom=bool(row["title_is_custom"]) if "title_is_custom" in keys else False,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            message_count=row["message_count"] if "message_count" in keys else 0,
+        )
+
     async def list_conversations(
         self, limit: int = 50, user_id: Optional[str] = None
     ) -> list[ConversationSummary]:
         conn = await get_connection(self.db_path)
         try:
-            if user_id is not None:
-                cursor = await conn.execute(
-                    """
-                    SELECT
-                        c.id,
-                        c.title,
-                        c.preferred_language,
-                        c.created_at,
-                        c.updated_at,
-                        COUNT(m.id) AS message_count
-                    FROM conversations c
-                    LEFT JOIN messages m ON m.conversation_id = c.id
-                    WHERE c.user_id = ?
-                    GROUP BY c.id
-                    ORDER BY c.updated_at DESC
-                    LIMIT ?
-                    """,
-                    (user_id, limit),
-                )
-            else:
-                cursor = await conn.execute(
-                    """
-                    SELECT
-                        c.id,
-                        c.title,
-                        c.preferred_language,
-                        c.created_at,
-                        c.updated_at,
-                        COUNT(m.id) AS message_count
-                    FROM conversations c
-                    LEFT JOIN messages m ON m.conversation_id = c.id
-                    WHERE c.user_id IS NULL
-                    GROUP BY c.id
-                    ORDER BY c.updated_at DESC
-                    LIMIT ?
-                    """,
-                    (limit,),
-                )
+            where_clause = "c.user_id = ?" if user_id is not None else "c.user_id IS NULL"
+            params: tuple = (user_id, limit) if user_id is not None else (limit,)
+            cursor = await conn.execute(
+                f"""
+                SELECT
+                    c.id,
+                    c.title,
+                    c.preferred_language,
+                    COALESCE(c.is_pinned, 0) AS is_pinned,
+                    c.pinned_at,
+                    COALESCE(c.title_is_custom, 0) AS title_is_custom,
+                    c.created_at,
+                    c.updated_at,
+                    COUNT(m.id) AS message_count
+                FROM conversations c
+                LEFT JOIN messages m ON m.conversation_id = c.id
+                WHERE {where_clause}
+                GROUP BY c.id
+                ORDER BY COALESCE(c.is_pinned, 0) DESC,
+                         COALESCE(c.pinned_at, '') DESC,
+                         c.updated_at DESC
+                LIMIT ?
+                """,
+                params,
+            )
             rows = await cursor.fetchall()
-            return [
-                ConversationSummary(
-                    id=row["id"],
-                    title=row["title"],
-                    preferred_language=row["preferred_language"],
-                    created_at=row["created_at"],
-                    updated_at=row["updated_at"],
-                    message_count=row["message_count"],
-                )
-                for row in rows
-            ]
+            return [self._row_to_summary(row) for row in rows]
+        finally:
+            await conn.close()
+
+    async def search_conversations(
+        self, query: str, limit: int = 50, user_id: Optional[str] = None
+    ) -> list[ConversationSummary]:
+        clean_q = " ".join(query.strip().split())
+        if not clean_q:
+            return await self.list_conversations(limit=limit, user_id=user_id)
+
+        pattern = f"%{_escape_like(clean_q)}%"
+        where_owner = "c.user_id = ?" if user_id is not None else "c.user_id IS NULL"
+        params: list = [pattern, pattern]
+        if user_id is not None:
+            params.append(user_id)
+        params.extend([pattern, pattern, pattern, limit])
+
+        conn = await get_connection(self.db_path)
+        try:
+            cursor = await conn.execute(
+                f"""
+                SELECT
+                    c.id,
+                    c.title,
+                    c.preferred_language,
+                    COALESCE(c.is_pinned, 0) AS is_pinned,
+                    c.pinned_at,
+                    COALESCE(c.title_is_custom, 0) AS title_is_custom,
+                    c.created_at,
+                    c.updated_at,
+                    COUNT(m.id) AS message_count,
+                    CASE WHEN c.title LIKE ? ESCAPE '\\' COLLATE NOCASE THEN 1 ELSE 0 END AS title_hit,
+                    (
+                        SELECT m2.content
+                        FROM messages m2
+                        WHERE m2.conversation_id = c.id
+                          AND m2.content LIKE ? ESCAPE '\\' COLLATE NOCASE
+                        ORDER BY m2.created_at DESC
+                        LIMIT 1
+                    ) AS matched_message
+                FROM conversations c
+                LEFT JOIN messages m ON m.conversation_id = c.id
+                WHERE {where_owner}
+                  AND (
+                    c.title LIKE ? ESCAPE '\\' COLLATE NOCASE
+                    OR c.preferred_language LIKE ? ESCAPE '\\' COLLATE NOCASE
+                    OR EXISTS (
+                        SELECT 1 FROM messages m3
+                        WHERE m3.conversation_id = c.id
+                          AND m3.content LIKE ? ESCAPE '\\' COLLATE NOCASE
+                    )
+                  )
+                GROUP BY c.id
+                ORDER BY COALESCE(c.is_pinned, 0) DESC,
+                         title_hit DESC,
+                         COALESCE(c.pinned_at, '') DESC,
+                         c.updated_at DESC
+                LIMIT ?
+                """,
+                tuple(params),
+            )
+            rows = await cursor.fetchall()
+            results: list[ConversationSummary] = []
+            for row in rows:
+                summary = self._row_to_summary(row)
+                title_hit = bool(row["title_hit"])
+                matched_msg = row["matched_message"]
+                match_field: Optional[Literal["title", "message", "both"]] = None
+                snippet: Optional[str] = None
+                if title_hit and matched_msg:
+                    match_field = "both"
+                    snippet = _extract_match_snippet(str(matched_msg), clean_q)
+                elif title_hit:
+                    match_field = "title"
+                elif matched_msg:
+                    match_field = "message"
+                    snippet = _extract_match_snippet(str(matched_msg), clean_q)
+                summary.match_field = match_field
+                summary.match_snippet = snippet
+                results.append(summary)
+            return results
         finally:
             await conn.close()
 
@@ -132,12 +253,26 @@ class ConversationRepository:
         try:
             if user_id is not None:
                 cur = await conn.execute(
-                    "SELECT id, title, preferred_language, created_at, updated_at FROM conversations WHERE id = ? AND user_id = ?",
+                    """
+                    SELECT id, title, preferred_language,
+                           COALESCE(is_pinned, 0) AS is_pinned,
+                           pinned_at,
+                           COALESCE(title_is_custom, 0) AS title_is_custom,
+                           created_at, updated_at
+                    FROM conversations WHERE id = ? AND user_id = ?
+                    """,
                     (conversation_id, user_id),
                 )
             else:
                 cur = await conn.execute(
-                    "SELECT id, title, preferred_language, created_at, updated_at FROM conversations WHERE id = ? AND user_id IS NULL",
+                    """
+                    SELECT id, title, preferred_language,
+                           COALESCE(is_pinned, 0) AS is_pinned,
+                           pinned_at,
+                           COALESCE(title_is_custom, 0) AS title_is_custom,
+                           created_at, updated_at
+                    FROM conversations WHERE id = ? AND user_id IS NULL
+                    """,
                     (conversation_id,),
                 )
             conv_row = await cur.fetchone()
@@ -162,6 +297,9 @@ class ConversationRepository:
                 id=conv_row["id"],
                 title=conv_row["title"],
                 preferred_language=conv_row["preferred_language"],
+                is_pinned=bool(conv_row["is_pinned"]),
+                pinned_at=conv_row["pinned_at"],
+                title_is_custom=bool(conv_row["title_is_custom"]),
                 created_at=conv_row["created_at"],
                 updated_at=conv_row["updated_at"],
                 messages=messages,
@@ -392,21 +530,109 @@ class ConversationRepository:
     async def update_title_if_default(
         self, conversation_id: str, first_user_message: str
     ) -> None:
-        snippet = " ".join(first_user_message.strip().split())
-        if not snippet:
+        new_title = _build_auto_title(first_user_message)
+        if not new_title:
             return
-        new_title = snippet[:52] + ("..." if len(snippet) > 52 else "")
         conn = await get_connection(self.db_path)
         try:
             await conn.execute(
                 """
                 UPDATE conversations
                 SET title = ?
-                WHERE id = ? AND title = 'New Conversation'
+                WHERE id = ?
+                  AND title = 'New Conversation'
+                  AND COALESCE(title_is_custom, 0) = 0
                 """,
                 (new_title, conversation_id),
             )
             await conn.commit()
+        finally:
+            await conn.close()
+
+    async def _fetch_summary_in_conn(
+        self, conn, conversation_id: str, user_id: Optional[str] = None
+    ) -> Optional[ConversationSummary]:
+        where_owner = "c.user_id = ?" if user_id is not None else "c.user_id IS NULL"
+        params = (conversation_id, user_id) if user_id is not None else (conversation_id,)
+        cur = await conn.execute(
+            f"""
+            SELECT
+                c.id,
+                c.title,
+                c.preferred_language,
+                COALESCE(c.is_pinned, 0) AS is_pinned,
+                c.pinned_at,
+                COALESCE(c.title_is_custom, 0) AS title_is_custom,
+                c.created_at,
+                c.updated_at,
+                COUNT(m.id) AS message_count
+            FROM conversations c
+            LEFT JOIN messages m ON m.conversation_id = c.id
+            WHERE c.id = ? AND {where_owner}
+            GROUP BY c.id
+            """,
+            params,
+        )
+        row = await cur.fetchone()
+        return self._row_to_summary(row) if row else None
+
+    async def rename_conversation(
+        self, conversation_id: str, title: str, user_id: Optional[str] = None
+    ) -> Optional[ConversationSummary]:
+        clean_title = " ".join(title.strip().split())[:120].strip()
+        if not clean_title:
+            return None
+        conn = await get_connection(self.db_path)
+        try:
+            await conn.execute("BEGIN")
+            where_owner = "user_id = ?" if user_id is not None else "user_id IS NULL"
+            params = (clean_title, conversation_id, user_id) if user_id is not None else (clean_title, conversation_id)
+            cur = await conn.execute(
+                f"""
+                UPDATE conversations
+                SET title = ?, title_is_custom = 1
+                WHERE id = ? AND {where_owner}
+                """,
+                params,
+            )
+            if cur.rowcount == 0:
+                await conn.rollback()
+                return None
+            await conn.commit()
+            return await self._fetch_summary_in_conn(conn, conversation_id, user_id=user_id)
+        finally:
+            await conn.close()
+
+    async def pin_conversation(
+        self, conversation_id: str, is_pinned: bool, user_id: Optional[str] = None
+    ) -> Optional[ConversationSummary]:
+        conn = await get_connection(self.db_path)
+        try:
+            await conn.execute("BEGIN")
+            existing = await self._fetch_summary_in_conn(conn, conversation_id, user_id=user_id)
+            if existing is None:
+                await conn.rollback()
+                return None
+            if existing.is_pinned == is_pinned:
+                await conn.rollback()
+                return existing
+            pinned_at = _utc_now() if is_pinned else None
+            where_owner = "user_id = ?" if user_id is not None else "user_id IS NULL"
+            params = (
+                (1 if is_pinned else 0, pinned_at, conversation_id, user_id)
+                if user_id is not None
+                else (1 if is_pinned else 0, pinned_at, conversation_id)
+            )
+            await conn.execute(
+                f"""
+                UPDATE conversations
+                SET is_pinned = ?, pinned_at = ?
+                WHERE id = ? AND {where_owner}
+                """,
+                params,
+            )
+            await conn.commit()
+            return await self._fetch_summary_in_conn(conn, conversation_id, user_id=user_id)
         finally:
             await conn.close()
 
@@ -428,18 +654,26 @@ class ConversationRepository:
     ) -> bool:
         conn = await get_connection(self.db_path)
         try:
-            if user_id is not None:
-                cur = await conn.execute(
-                    "DELETE FROM conversations WHERE id = ? AND user_id = ?",
-                    (conversation_id, user_id),
-                )
-            else:
-                cur = await conn.execute(
-                    "DELETE FROM conversations WHERE id = ? AND user_id IS NULL",
-                    (conversation_id,),
-                )
+            await conn.execute("BEGIN")
+            where_owner = "user_id = ?" if user_id is not None else "user_id IS NULL"
+            params = (conversation_id, user_id) if user_id is not None else (conversation_id,)
+            cur = await conn.execute(
+                f"SELECT id FROM conversations WHERE id = ? AND {where_owner}",
+                params,
+            )
+            if await cur.fetchone() is None:
+                await conn.rollback()
+                return False
+            await conn.execute(
+                "DELETE FROM messages WHERE conversation_id = ?",
+                (conversation_id,),
+            )
+            del_cur = await conn.execute(
+                f"DELETE FROM conversations WHERE id = ? AND {where_owner}",
+                params,
+            )
             await conn.commit()
-            return cur.rowcount > 0
+            return del_cur.rowcount > 0
         finally:
             await conn.close()
 
@@ -930,7 +1164,7 @@ class ConversationRepository:
             cur = await conn.execute(
                 """
                 SELECT id, user_id, plan, billing_cycle, amount_paise, currency, gateway,
-                       razorpay_order_id, razorpay_payment_id, status, created_at, paid_at
+                       razorpay_order_id, razorpay_payment_id, status, failure_reason, created_at, paid_at
                 FROM billing_payments
                 WHERE razorpay_order_id = ?
                 """,
@@ -952,12 +1186,17 @@ class ConversationRepository:
         conn = await get_connection(self.db_path)
         try:
             cur = await conn.execute(
-                "SELECT id, user_id, plan, billing_cycle, status FROM billing_payments WHERE razorpay_order_id = ?",
+                "SELECT id, user_id, plan, billing_cycle, status, razorpay_payment_id FROM billing_payments WHERE razorpay_order_id = ?",
                 (razorpay_order_id,),
             )
             row = await cur.fetchone()
             if not row:
                 return None
+
+            if row["status"] == "paid":
+                if row["razorpay_payment_id"] == razorpay_payment_id:
+                    return {**dict(row), "already_processed": True}
+                return {**dict(row), "conflict": True}
 
             plan = normalize_plan_name(row["plan"])
             cycle: BillingCycle = "yearly" if row["billing_cycle"] == "yearly" else "monthly"
@@ -970,6 +1209,7 @@ class ConversationRepository:
                 SET status = 'paid',
                     razorpay_payment_id = ?,
                     razorpay_signature = ?,
+                    failure_reason = NULL,
                     paid_at = ?
                 WHERE razorpay_order_id = ?
                 """,
@@ -998,18 +1238,45 @@ class ConversationRepository:
                 (plan, row["user_id"]),
             )
             await conn.commit()
-            return dict(row)
+            return {**dict(row), "already_processed": False}
         finally:
             await conn.close()
 
-    async def mark_payment_failed(self, razorpay_order_id: str) -> None:
+    async def mark_payment_failed(
+        self,
+        razorpay_order_id: str,
+        status: str = "failed",
+        reason: Optional[str] = None,
+    ) -> None:
+        safe_status = "cancelled" if status == "cancelled" else "failed"
         conn = await get_connection(self.db_path)
         try:
             await conn.execute(
-                "UPDATE billing_payments SET status = 'failed' WHERE razorpay_order_id = ? AND status = 'created'",
-                (razorpay_order_id,),
+                """
+                UPDATE billing_payments
+                SET status = ?, failure_reason = ?
+                WHERE razorpay_order_id = ? AND status = 'created'
+                """,
+                (safe_status, reason[:240] if reason else None, razorpay_order_id),
             )
             await conn.commit()
+        finally:
+            await conn.close()
+
+    async def record_webhook_event_if_new(self, event_id: str, event_type: str) -> bool:
+        """Atomically record a Razorpay webhook event ID; return False if already processed."""
+        now = _utc_now()
+        conn = await get_connection(self.db_path)
+        try:
+            cur = await conn.execute(
+                """
+                INSERT OR IGNORE INTO webhook_events (event_id, event_type, processed_at)
+                VALUES (?, ?, ?)
+                """,
+                (event_id, event_type, now),
+            )
+            await conn.commit()
+            return (cur.rowcount or 0) > 0
         finally:
             await conn.close()
 
@@ -1021,7 +1288,7 @@ class ConversationRepository:
             cur = await conn.execute(
                 """
                 SELECT id, plan, billing_cycle, amount_paise, currency, gateway,
-                       razorpay_order_id, razorpay_payment_id, status, created_at, paid_at
+                       razorpay_order_id, razorpay_payment_id, status, failure_reason, created_at, paid_at
                 FROM billing_payments
                 WHERE user_id = ?
                 ORDER BY created_at DESC
@@ -1041,6 +1308,7 @@ class ConversationRepository:
                     razorpay_order_id=r["razorpay_order_id"],
                     razorpay_payment_id=r["razorpay_payment_id"],
                     status=r["status"],
+                    failure_reason=r["failure_reason"] if "failure_reason" in r.keys() else None,
                     created_at=r["created_at"],
                     paid_at=r["paid_at"],
                 )

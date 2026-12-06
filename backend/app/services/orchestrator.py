@@ -36,7 +36,8 @@ from app.providers.base import (
     TTSProvider,
 )
 from app.providers.search.utils import execute_web_search_tool
-from app.services.plans import get_plan_limits, is_owner_email
+from app.services.entitlements import enforce_image_entitlement
+from app.services.plans import normalize_plan_name
 from app.services.intelligence import (
     build_action_card,
     build_history_followups,
@@ -244,18 +245,12 @@ class TurnOrchestrator:
     async def _allow_turn_image_generation(self, user_id: Optional[str]) -> tuple[bool, Optional[str]]:
         if not user_id or self.image is None:
             return True, None
-        identity = await self.repo.get_user_identity_by_id(user_id)
-        if identity and is_owner_email(self.settings, identity.get("email")):
-            return True, None
-        plan = await self.repo.get_user_plan_by_id(user_id)
-        _, img_limit = get_plan_limits(self.settings, plan)
-        _, _, img_used = await self.repo.get_user_daily_usage(user_id)
-        if img_used >= img_limit:
-            return (
-                False,
-                f"Daily AI image limit ({img_limit}/day) reached on your {plan.title()} plan. Upgrade to Pro or Ultra in Plans for higher limits.",
-            )
-        return True, None
+        allowed, err_detail, _ = await enforce_image_entitlement(
+            self.settings,
+            self.repo,
+            user_id=user_id,
+        )
+        return allowed, err_detail
 
     @staticmethod
     def _filter_supported_kwargs(fn: Any, kwargs: dict[str, Any]) -> dict[str, Any]:

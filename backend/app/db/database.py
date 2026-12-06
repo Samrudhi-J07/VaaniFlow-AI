@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS conversations (
     user_id TEXT,
     title TEXT NOT NULL,
     preferred_language TEXT NOT NULL DEFAULT 'auto',
+    is_pinned INTEGER NOT NULL DEFAULT 0,
+    pinned_at TEXT,
+    title_is_custom INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -125,6 +128,12 @@ CREATE TABLE IF NOT EXISTS user_daily_usage (
     PRIMARY KEY (user_id, usage_date),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    processed_at TEXT NOT NULL
+);
 """
 
 _MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -157,8 +166,25 @@ async def init_db(db_path: str) -> None:
     async with aiosqlite.connect(db_path) as db:
         await db.executescript(SCHEMA_SQL)
         await _ensure_table_columns(db, "messages", _MIGRATION_COLUMNS)
-        await _ensure_table_columns(db, "conversations", (("user_id", "TEXT"),))
+        await _ensure_table_columns(
+            db,
+            "conversations",
+            (
+                ("user_id", "TEXT"),
+                ("is_pinned", "INTEGER NOT NULL DEFAULT 0"),
+                ("pinned_at", "TEXT"),
+                ("title_is_custom", "INTEGER NOT NULL DEFAULT 0"),
+            ),
+        )
         await _ensure_table_columns(db, "user_memories", (("user_id", "TEXT"),))
+        await _ensure_table_columns(db, "subscriptions", (("razorpay_subscription_id", "TEXT"),))
+        await _ensure_table_columns(db, "billing_payments", (("failure_reason", "TEXT"),))
+        await db.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_conversations_user_pinned_updated
+                ON conversations (user_id, is_pinned DESC, pinned_at DESC, updated_at DESC);
+            """
+        )
         await db.commit()
 
 

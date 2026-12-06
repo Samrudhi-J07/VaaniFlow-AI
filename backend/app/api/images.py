@@ -22,7 +22,7 @@ from app.providers.base import (
     ProviderTimeoutError,
 )
 from app.services.auth_utils import resolve_actor_from_request
-from app.services.plans import get_plan_limits, normalize_plan_name
+from app.services.entitlements import enforce_image_entitlement
 
 router = APIRouter(tags=["images"])
 
@@ -201,17 +201,16 @@ async def generate_ai_images(
     settings: Settings = request.app.state.settings
     repo = getattr(request.app.state, "repo", None)
 
-    if actor.user is not None and repo is not None and not actor.is_creator:
-        plan = normalize_plan_name(actor.user.plan)
-        _, img_limit = get_plan_limits(settings, plan)
-        _, _, img_used_today = await repo.get_user_daily_usage(actor.user.id)
-        if img_used_today >= img_limit:
+    if actor.user is not None and repo is not None:
+        allowed, err_detail, _ = await enforce_image_entitlement(
+            settings,
+            repo,
+            actor=actor,
+        )
+        if not allowed:
             raise HTTPException(
                 status_code=429,
-                detail=(
-                    f"Daily AI image limit ({img_limit}/day) reached on your {plan.title()} plan. "
-                    "Upgrade to Pro or Ultra in Plans for higher AI image generation limits."
-                ),
+                detail=err_detail or "Daily AI image limit reached.",
             )
 
     t0 = time.perf_counter()

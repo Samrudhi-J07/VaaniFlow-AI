@@ -221,6 +221,11 @@ class ConversationSummary(BaseModel):
     id: str
     title: str
     preferred_language: PreferredLanguage
+    is_pinned: bool = False
+    pinned_at: Optional[str] = None
+    title_is_custom: bool = False
+    match_snippet: Optional[str] = None
+    match_field: Optional[Literal["title", "message", "both"]] = None
     created_at: str
     updated_at: str
     message_count: int = 0
@@ -232,6 +237,9 @@ class ConversationDetail(BaseModel):
     id: str
     title: str
     preferred_language: PreferredLanguage
+    is_pinned: bool = False
+    pinned_at: Optional[str] = None
+    title_is_custom: bool = False
     created_at: str
     updated_at: str
     messages: list[MessageRecord] = Field(default_factory=list)
@@ -242,6 +250,26 @@ class CreateConversationRequest(BaseModel):
 
     title: str = Field(default="New Conversation", max_length=120)
     preferred_language: PreferredLanguage = "auto"
+
+
+class RenameConversationRequest(BaseModel):
+    """Request to rename a conversation title safely."""
+
+    title: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def validate_clean_title(cls, value: str) -> str:
+        collapsed = " ".join(value.strip().split())
+        if not collapsed:
+            raise ValueError("Conversation title cannot be empty.")
+        return collapsed[:120].strip()
+
+
+class PinConversationRequest(BaseModel):
+    """Request to pin or unpin a conversation."""
+
+    is_pinned: bool
 
 
 class MemoryItem(BaseModel):
@@ -295,7 +323,10 @@ class HealthResponse(BaseModel):
 UserRole = Literal["user", "creator"]
 UserPlan = Literal["free", "pro", "ultra", "creator"]
 BillingCycle = Literal["monthly", "yearly", "lifetime"]
-SubscriptionStatus = Literal["active", "canceled", "past_due", "inactive"]
+SubscriptionStatus = Literal[
+    "active", "canceled", "expired", "halted", "past_due", "inactive"
+]
+MembershipType = Literal["prepaid_fixed", "free", "lifetime"]
 
 
 class UserProfile(BaseModel):
@@ -390,6 +421,21 @@ class GoogleAuthRequest(BaseModel):
     """Sign in using a Google Identity Services ID token."""
 
     credential: str = Field(..., min_length=20, max_length=8192)
+    challenge_id: Optional[str] = None
+    challenge_answer: Optional[str] = None
+    challenge_token: Optional[str] = None
+
+
+class GoogleOAuthStartResponse(BaseModel):
+    """Server-generated Google OAuth 2.0 authorization redirect URL."""
+
+    auth_url: str
+
+
+class GoogleOAuthExchangeRequest(BaseModel):
+    """Exchange single-use OAuth handoff code for VaaniFlow session."""
+
+    code: str = Field(..., min_length=16, max_length=512)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -492,18 +538,20 @@ class BillingPaymentRecord(BaseModel):
     gateway: str = "razorpay"
     razorpay_order_id: str
     razorpay_payment_id: Optional[str] = None
-    status: Literal["created", "paid", "failed", "refunded"]
+    status: Literal["created", "paid", "failed", "cancelled", "refunded"]
+    failure_reason: Optional[str] = None
     created_at: str
     paid_at: Optional[str] = None
 
 
 class SubscriptionOverviewResponse(BaseModel):
-    """Active subscription status, renewal window, daily usage, and billing history."""
+    """Active subscription status, expiry window, daily usage, and billing history."""
 
     role: UserRole = "user"
     is_creator: bool = False
     plan: UserPlan
     billing_cycle: BillingCycle = "monthly"
+    membership_type: MembershipType = "free"
     status: SubscriptionStatus = "active"
     cancel_at_period_end: bool = False
     current_period_start: Optional[str] = None
@@ -514,10 +562,10 @@ class SubscriptionOverviewResponse(BaseModel):
 
 
 class CheckoutOrderRequest(BaseModel):
-    """Create a Razorpay order for a paid plan."""
+    """Create a Razorpay order for a paid prepaid plan."""
 
     plan: Literal["pro", "ultra"]
-    billing_cycle: BillingCycle = "monthly"
+    billing_cycle: Literal["monthly", "yearly"] = "monthly"
 
 
 class CheckoutOrderResponse(BaseModel):
@@ -529,7 +577,9 @@ class CheckoutOrderResponse(BaseModel):
     amount_inr: int
     currency: str = "INR"
     plan: Literal["pro", "ultra"]
-    billing_cycle: BillingCycle
+    billing_cycle: Literal["monthly", "yearly"]
+    membership_type: MembershipType = "prepaid_fixed"
+    duration_days: int = 30
     user_name: str
     user_email: str
 
@@ -540,6 +590,14 @@ class CheckoutVerifyRequest(BaseModel):
     razorpay_order_id: str = Field(..., min_length=4, max_length=120)
     razorpay_payment_id: str = Field(..., min_length=4, max_length=120)
     razorpay_signature: str = Field(..., min_length=16, max_length=256)
+
+
+class CheckoutFailureRequest(BaseModel):
+    """Record a failed or dismissed client checkout attempt cleanly without unlocking access."""
+
+    razorpay_order_id: str = Field(..., min_length=4, max_length=120)
+    status: Literal["failed", "cancelled"] = "cancelled"
+    reason: Optional[str] = Field(default=None, max_length=240)
 
 
 class SubscriptionCancelRequest(BaseModel):

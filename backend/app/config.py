@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     owner_bootstrap_password: str = ""
     owner_name: str = "VaaniFlow Creator"
     google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = ""
     guest_max_turns: int = 5
 
     # Plans & Daily Usage Limits

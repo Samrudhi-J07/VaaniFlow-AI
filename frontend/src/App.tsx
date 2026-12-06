@@ -42,6 +42,7 @@ import { useVoiceRecorder } from "./hooks/useVoiceRecorder";
 import {
   clearAllMemories,
   deleteMemoryItem,
+  exchangeGoogleOAuthCode,
   fetchCurrentUser,
   fetchGuestStatus,
   fetchHealth,
@@ -115,6 +116,7 @@ export default function App() {
   const [hasEnteredApp, setHasEnteredApp] = useState(false);
   const [authGatewayMode, setAuthGatewayMode] = useState<"signup" | "signin">("signup");
   const [authGatewayNotice, setAuthGatewayNotice] = useState<string | null>(null);
+  const [authGatewayError, setAuthGatewayError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [isGuest, setIsGuest] = useState(false);
   const [guestStatus, setGuestStatus] = useState<GuestStatusResponse | null>(null);
@@ -381,11 +383,19 @@ export default function App() {
     messages,
     setMessages,
     loadingHistory,
+    searchQuery,
+    setSearchQuery,
+    searchResults,
+    searchingHistory,
+    searchError,
     refreshConversations,
     selectConversation,
     startNewConversation,
+    renameConversationItem,
+    togglePinConversation,
     removeConversation,
     clearAllConversations,
+    exportConversation,
   } = useConversations();
 
   const handleMessageGenerateImage = useCallback(
@@ -487,6 +497,53 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const bootstrapAuth = async () => {
+      // Handle Google OAuth callback hash fragment (#oauth_code=... or #auth_error=...)
+      if (typeof window !== "undefined" && window.location.hash) {
+        const hashParams = new URLSearchParams(window.location.hash.slice(1));
+        const oauthCode = hashParams.get("oauth_code");
+        const authErr = hashParams.get("auth_error");
+        if (oauthCode || authErr) {
+          window.history.replaceState(
+            null,
+            "",
+            `${window.location.pathname}${window.location.search}`
+          );
+        }
+        if (authErr) {
+          if (!active) return;
+          setAuthGatewayMode("signin");
+          setAuthGatewayError(authErr);
+          setHasEnteredApp(false);
+          setAuthChecking(false);
+          return;
+        }
+        if (oauthCode) {
+          try {
+            const auth = await exchangeGoogleOAuthCode(oauthCode);
+            if (!active) return;
+            setStoredAuthToken(auth.token);
+            setGuestSessionActive(false);
+            setCurrentUser(auth.user);
+            setIsGuest(false);
+            setGuestStatus(null);
+            setAuthGatewayError(null);
+            setAuthGatewayNotice(null);
+            setHasEnteredApp(true);
+            setBannerMessage(`Welcome to VaaniFlow, ${auth.user.name}!`);
+          } catch (err) {
+            if (!active) return;
+            setAuthGatewayMode("signin");
+            setAuthGatewayError(
+              err instanceof Error ? err.message : "Google authentication failed."
+            );
+            setHasEnteredApp(false);
+          } finally {
+            if (active) setAuthChecking(false);
+          }
+          return;
+        }
+      }
+
       const token = getStoredAuthToken();
       if (token) {
         try {
@@ -533,6 +590,12 @@ export default function App() {
       // Backend offline or initializing
     }
   }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    void refreshConversations();
+    void loadMemoryState();
+  }, [currentUser?.id, loadMemoryState, refreshConversations]);
 
   const checkConnection = useCallback(async () => {
     setConnectionState("checking");
@@ -1663,6 +1726,7 @@ export default function App() {
       setIsGuest(false);
       setGuestStatus(null);
       setAuthGatewayNotice(null);
+      setAuthGatewayError(null);
       setHasEnteredApp(true);
       startNewConversation();
       void refreshConversations();
@@ -1684,6 +1748,7 @@ export default function App() {
     setAuthGatewayNotice(null);
     setPendingCheckoutAfterAuth(false);
     setHasEnteredApp(true);
+    setSearchQuery("");
     startNewConversation();
     void refreshConversations();
     void fetchGuestStatus()
@@ -1698,6 +1763,7 @@ export default function App() {
     (mode: "signin" | "signup" = "signin", notice: string | null = null) => {
       setAuthGatewayMode(mode);
       setAuthGatewayNotice(notice);
+      setAuthGatewayError(null);
       setHasEnteredApp(false);
     },
     []
@@ -1717,11 +1783,13 @@ export default function App() {
     setAdminModalOpen(false);
     setMemoryEnabled(false);
     setMemoryItems([]);
+    setSearchQuery("");
     startNewConversation();
     setAuthGatewayMode("signin");
     setAuthGatewayNotice("Signed out cleanly. Sign back in or continue as Guest anytime.");
+    setAuthGatewayError(null);
     setHasEnteredApp(false);
-  }, [startNewConversation]);
+  }, [setSearchQuery, startNewConversation]);
 
   const latestUserQuestion = useMemo(() => {
     if (isRecording || turnStage === "transcribing" || studioDraft !== null) return null;
@@ -1772,6 +1840,7 @@ export default function App() {
         <AuthGatewayPage
           initialMode={authGatewayMode}
           notice={authGatewayNotice}
+          externalError={authGatewayError}
           onAuthSuccess={handleAuthSuccess}
           onContinueAsGuest={handleContinueAsGuest}
           onOpenPlans={() => setPlansModalOpen(true)}
@@ -1947,13 +2016,22 @@ export default function App() {
         <HistorySidebar
           open={mobileHistoryOpen}
           desktopCollapsed={desktopHistoryCollapsed}
+          isGuest={isGuest}
           conversations={conversations}
           activeId={activeConversationId}
           activeMessages={messages}
+          searchQuery={searchQuery}
+          searchResults={searchResults}
+          searchingHistory={searchingHistory}
+          searchError={searchError}
+          onSearchChange={setSearchQuery}
           onCloseMobile={() => setMobileHistoryOpen(false)}
           onToggleDesktopCollapse={() => setDesktopHistoryCollapsed(true)}
           onSelect={(id) => void handleSelectConversation(id)}
           onReset={handleResetConversation}
+          onRename={renameConversationItem}
+          onTogglePin={togglePinConversation}
+          onExport={exportConversation}
           onDelete={removeConversation}
           onClearAll={clearAllConversations}
           onReuseQuestion={(q) => void handleTextSubmit(q)}

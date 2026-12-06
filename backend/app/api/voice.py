@@ -17,7 +17,7 @@ from app.models.schemas import (
 )
 from app.providers.base import ProviderError, ProviderTimeoutError
 from app.services.auth_utils import resolve_actor_from_request
-from app.services.plans import get_plan_limits, normalize_plan_name
+from app.services.entitlements import enforce_chat_entitlement
 
 logger = logging.getLogger(__name__)
 
@@ -163,34 +163,11 @@ async def voice_transcribe(
 
 
 async def _enforce_and_record_guest_turn(request: Request, actor) -> None:
-    settings = request.app.state.settings
-    repo = request.app.state.repo
-    if actor.is_guest and actor.guest_id:
-        used = await repo.get_guest_turns(actor.guest_id)
-        if used >= settings.guest_max_turns:
-            raise HTTPException(
-                status_code=403,
-                detail=(
-                    f"Guest preview limit ({settings.guest_max_turns} conversations/turns) reached. "
-                    "Sign in or create a free account for higher limits, saved history, and AI visuals."
-                ),
-            )
-        return
-
-    if actor.user is not None:
-        if actor.is_creator:
-            return
-        plan = normalize_plan_name(actor.user.plan)
-        chat_limit, _ = get_plan_limits(settings, plan)
-        _, used_today, _ = await repo.get_user_daily_usage(actor.user.id)
-        if used_today >= chat_limit:
-            raise HTTPException(
-                status_code=429,
-                detail=(
-                    f"Daily chat limit ({chat_limit} turns/day) reached on your {plan.title()} plan. "
-                    "Upgrade to Pro or Ultra in Plans for higher usage limits."
-                ),
-            )
+    await enforce_chat_entitlement(
+        request.app.state.settings,
+        request.app.state.repo,
+        actor,
+    )
 
 
 async def _increment_guest_turn_if_applicable(request: Request, actor) -> None:

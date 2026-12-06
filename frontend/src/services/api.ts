@@ -7,6 +7,7 @@ import type {
   BillingCycle,
   CheckoutOrderResponse,
   ConversationDetail,
+  ConversationExportFormat,
   ConversationSummary,
   GeneratedImageRecord,
   GuestStatusResponse,
@@ -215,6 +216,35 @@ export async function loginUser(params: {
   return (await res.json()) as AuthResponse;
 }
 
+export async function startGoogleOAuth(params?: {
+  challengeId?: string;
+  challengeToken?: string;
+  challengeAnswer?: string;
+}): Promise<{ auth_url: string }> {
+  const qs = new URLSearchParams();
+  if (typeof window !== "undefined") {
+    qs.set("frontend_origin", window.location.origin);
+  }
+  if (params?.challengeId && params?.challengeToken && params?.challengeAnswer) {
+    qs.set("challenge_id", params.challengeId);
+    qs.set("challenge_token", params.challengeToken);
+    qs.set("challenge_answer", params.challengeAnswer);
+  }
+  const res = await apiFetch(`/api/auth/google/start?${qs.toString()}`);
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as { auth_url: string };
+}
+
+export async function exchangeGoogleOAuthCode(code: string): Promise<AuthResponse> {
+  const res = await apiFetch(`/api/auth/google/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as AuthResponse;
+}
+
 export async function loginWithGoogle(params: {
   credential: string;
   challengeId?: string;
@@ -307,7 +337,7 @@ export async function createCheckoutOrder(params: {
   plan: "pro" | "ultra";
   billingCycle: BillingCycle;
 }): Promise<CheckoutOrderResponse> {
-  const res = await apiFetch(`/api/billing/checkout/order`, {
+  const res = await apiFetch(`/api/billing/checkout/create`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...getAuthHeaders() },
     body: JSON.stringify({
@@ -317,6 +347,24 @@ export async function createCheckoutOrder(params: {
   });
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as CheckoutOrderResponse;
+}
+
+export async function reportCheckoutFailure(params: {
+  razorpayOrderId: string;
+  status: "failed" | "cancelled";
+  reason?: string;
+}): Promise<{ ok: boolean }> {
+  const res = await apiFetch(`/api/billing/checkout/fail`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({
+      razorpay_order_id: params.razorpayOrderId,
+      status: params.status,
+      reason: params.reason ?? null,
+    }),
+  });
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as { ok: boolean };
 }
 
 export async function verifyCheckoutPayment(params: {
@@ -428,10 +476,26 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return (await res.json()) as HealthResponse;
 }
 
-export async function listConversations(): Promise<ConversationSummary[]> {
-  const res = await apiFetch(`/api/conversations`, {
+export async function listConversations(q?: string): Promise<ConversationSummary[]> {
+  const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  const res = await apiFetch(`/api/conversations${qs}`, {
     headers: getAuthHeaders(),
   });
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as ConversationSummary[];
+}
+
+export async function searchConversations(
+  query: string,
+  signal?: AbortSignal
+): Promise<ConversationSummary[]> {
+  const res = await apiFetch(
+    `/api/conversations/search?q=${encodeURIComponent(query.trim())}`,
+    {
+      headers: getAuthHeaders(),
+      signal,
+    }
+  );
   if (!res.ok) await throwApiError(res);
   return (await res.json()) as ConversationSummary[];
 }
@@ -444,12 +508,61 @@ export async function getConversation(id: string): Promise<ConversationDetail> {
   return (await res.json()) as ConversationDetail;
 }
 
+export async function renameConversation(
+  id: string,
+  title: string
+): Promise<ConversationSummary> {
+  const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}/rename`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ title }),
+  });
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as ConversationSummary;
+}
+
+export async function pinConversation(
+  id: string,
+  isPinned: boolean
+): Promise<ConversationSummary> {
+  const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}/pin`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ is_pinned: isPinned }),
+  });
+  if (!res.ok) await throwApiError(res);
+  return (await res.json()) as ConversationSummary;
+}
+
 export async function deleteConversation(id: string): Promise<void> {
   const res = await apiFetch(`/api/conversations/${encodeURIComponent(id)}`, {
     method: "DELETE",
     headers: getAuthHeaders(),
   });
   if (!res.ok) await throwApiError(res);
+}
+
+export async function exportConversationFile(
+  id: string,
+  format: ConversationExportFormat,
+  fallbackTitle = "vaaniflow-conversation"
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await apiFetch(
+    `/api/conversations/${encodeURIComponent(id)}/export?format=${encodeURIComponent(format)}`,
+    { headers: getAuthHeaders() }
+  );
+  if (!res.ok) await throwApiError(res);
+  const blob = await res.blob();
+  const disp = res.headers.get("Content-Disposition") ?? "";
+  const match = disp.match(/filename="([^"]+)"/i);
+  const slug =
+    fallbackTitle
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 48) || "vaaniflow-conversation";
+  const filename = match?.[1] ?? `${slug}.${format}`;
+  return { blob, filename };
 }
 
 export async function fetchMemoryState(): Promise<MemoryStateResponse> {

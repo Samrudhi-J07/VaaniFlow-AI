@@ -29,6 +29,7 @@ import {
   downgradeUserToFree,
   fetchPlansCatalog,
   fetchSubscriptionOverview,
+  reportCheckoutFailure,
   resumeUserSubscription,
   verifyCheckoutPayment,
 } from "../services/api";
@@ -231,7 +232,14 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
         modal: {
           ondismiss: () => {
             setProcessingPayment(false);
-            setFeedbackError("Payment window closed before completion. No charge was verified.");
+            setFeedbackError("Payment cancelled before completion. No charge was verified.");
+            void reportCheckoutFailure({
+              razorpayOrderId: order.order_id,
+              status: "cancelled",
+              reason: "Checkout window dismissed by user",
+            })
+              .then(() => loadData())
+              .catch(() => {});
           },
         },
         handler: async (response: {
@@ -250,7 +258,7 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
             setCheckoutTarget(null);
             setTab("billing");
             setFeedbackSuccess(
-              `Payment verified! VaaniFlow ${verified.plan.toUpperCase()} is now active.`
+              `Payment verified! VaaniFlow ${verified.plan.toUpperCase()} (${verified.membership_type === "prepaid_fixed" ? "fixed-duration prepaid membership" : "active"}) is now active.`
             );
           } catch (err) {
             setFeedbackError(
@@ -262,6 +270,23 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
             setProcessingPayment(false);
           }
         },
+      });
+
+      rzp.on("payment.failed", (failureResp: unknown) => {
+        const errPayload = (failureResp as { error?: { description?: string; reason?: string } })?.error;
+        const reasonText =
+          errPayload?.description ||
+          errPayload?.reason ||
+          "Payment failed inside Razorpay Checkout.";
+        setProcessingPayment(false);
+        setFeedbackError(`Payment failed: ${reasonText} Plan access was not changed.`);
+        void reportCheckoutFailure({
+          razorpayOrderId: order.order_id,
+          status: "failed",
+          reason: reasonText,
+        })
+          .then(() => loadData())
+          .catch(() => {});
       });
 
       rzp.open();
@@ -453,8 +478,8 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
                     </div>
                     <span className="text-[11px] text-emerald-300/80">
                       {billingCycle === "yearly"
-                        ? `Billed yearly (Save ${selectedPlanObj.yearly_discount_percent}%)`
-                        : "Per month · Cancel anytime"}
+                        ? `Prepaid 365-day pass (Save ${selectedPlanObj.yearly_discount_percent}%)`
+                        : "Prepaid 30-day fixed pass · No auto-debit"}
                     </span>
                   </div>
                 </div>
@@ -563,7 +588,9 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
                       className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase ${
                         subscription?.status === "active"
                           ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/30"
-                          : "bg-amber-400/20 text-amber-200 border border-amber-300/30"
+                          : subscription?.status === "expired" || subscription?.status === "halted"
+                            ? "bg-rose-500/20 text-rose-200 border border-rose-400/30"
+                            : "bg-amber-400/20 text-amber-200 border border-amber-300/30"
                       }`}
                     >
                       {subscription?.cancel_at_period_end
@@ -577,7 +604,11 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
                       {isCreator ? "CREATOR • FREE FOREVER" : `${activePlan} Plan`}
                     </div>
                     <div className="text-xs text-slate-400 capitalize">
-                      {isCreator ? "Lifetime" : `${subscription?.billing_cycle ?? "monthly"} cycle`}
+                      {isCreator
+                        ? "Lifetime"
+                        : subscription?.membership_type === "prepaid_fixed"
+                          ? `${subscription?.billing_cycle ?? "monthly"} · Fixed Prepaid`
+                          : `${subscription?.billing_cycle ?? "monthly"} cycle`}
                     </div>
                   </div>
 
@@ -597,8 +628,13 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
                           Period start: {formatDateShort(subscription?.current_period_start)}
                         </div>
                         <div>
-                          Renewal / Expiry: {formatDateShort(subscription?.current_period_end)}
+                          Valid until / Expiry: {formatDateShort(subscription?.current_period_end)}
                         </div>
+                        {subscription?.membership_type === "prepaid_fixed" && (
+                          <div className="text-[11px] text-emerald-300/80">
+                            Fixed-duration prepaid membership ({subscription.billing_cycle === "yearly" ? "365 days" : "30 days"}). Automatically reverts to Free on expiry unless renewed.
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -762,8 +798,11 @@ export const PlansPricingModal: React.FC<PlansPricingModalProps> = ({
                                     ? "bg-emerald-500/20 text-emerald-200"
                                     : item.status === "failed"
                                       ? "bg-rose-500/20 text-rose-200"
-                                      : "bg-amber-500/20 text-amber-200"
+                                      : item.status === "cancelled"
+                                        ? "bg-slate-500/25 text-slate-300"
+                                        : "bg-amber-500/20 text-amber-200"
                                 }`}
+                                title={item.failure_reason ?? undefined}
                               >
                                 {item.status}
                               </span>

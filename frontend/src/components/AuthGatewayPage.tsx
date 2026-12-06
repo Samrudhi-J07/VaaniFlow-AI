@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -22,9 +23,9 @@ import {
   fetchHealth,
   fetchHumanChallenge,
   loginUser,
-  loginWithGoogle,
   registerUser,
   requestPasswordReset,
+  startGoogleOAuth,
 } from "../services/api";
 
 type AuthMode = "signup" | "signin" | "forgot";
@@ -32,31 +33,16 @@ type AuthMode = "signup" | "signin" | "forgot";
 interface AuthGatewayPageProps {
   initialMode?: AuthMode;
   notice?: string | null;
+  externalError?: string | null;
   onAuthSuccess: (auth: AuthResponse) => void;
   onContinueAsGuest: () => void;
   onOpenPlans: () => void;
 }
 
-declare global {
-  interface Window {
-    google?: {
-      accounts?: {
-        id?: {
-          initialize: (cfg: {
-            client_id: string;
-            callback: (resp: { credential?: string }) => void;
-          }) => void;
-          prompt: () => void;
-          renderButton: (el: HTMLElement, options: Record<string, unknown>) => void;
-        };
-      };
-    };
-  }
-}
-
 export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
   initialMode = "signup",
   notice = null,
+  externalError = null,
   onAuthSuccess,
   onContinueAsGuest,
   onOpenPlans,
@@ -79,7 +65,7 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
   const [challengeAnswer, setChallengeAnswer] = useState("");
   const [loadingChallenge, setLoadingChallenge] = useState(false);
 
-  // Config & Google GIS state
+  // Config state
   const [authConfig, setAuthConfig] = useState<AuthConfigResponse>({
     google_enabled: false,
     google_client_id: "",
@@ -88,7 +74,8 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
 
   // Request feedback
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [error, setError] = useState<string | null>(externalError);
   const [infoMessage, setInfoMessage] = useState<string | null>(notice);
 
   useEffect(() => {
@@ -98,6 +85,10 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
   useEffect(() => {
     setInfoMessage(notice);
   }, [notice]);
+
+  useEffect(() => {
+    if (externalError) setError(externalError);
+  }, [externalError]);
 
   useEffect(() => {
     let active = true;
@@ -115,49 +106,6 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
       active = false;
     };
   }, []);
-
-  // Load Google Identity Services script only if backend has GOOGLE_CLIENT_ID configured
-  useEffect(() => {
-    if (!authConfig.google_enabled || !authConfig.google_client_id) return;
-    if (document.getElementById("vaani-google-gsi")) return;
-
-    const script = document.createElement("script");
-    script.id = "vaani-google-gsi";
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.defer = true;
-    script.onload = () => {
-      window.google?.accounts?.id?.initialize({
-        client_id: authConfig.google_client_id,
-        callback: async (resp) => {
-          if (!resp.credential) return;
-          setSubmitting(true);
-          setError(null);
-          try {
-            const auth = await loginWithGoogle({
-              credential: resp.credential,
-              challengeId: humanCheckEnabled ? challenge?.challenge_id : undefined,
-              challengeToken: humanCheckEnabled ? challenge?.challenge_token : undefined,
-              challengeAnswer: humanCheckEnabled ? challengeAnswer : undefined,
-            });
-            onAuthSuccess(auth);
-          } catch (err) {
-            setError(err instanceof Error ? err.message : "Google sign-in failed.");
-          } finally {
-            setSubmitting(false);
-          }
-        },
-      });
-    };
-    document.head.appendChild(script);
-  }, [
-    authConfig.google_enabled,
-    authConfig.google_client_id,
-    humanCheckEnabled,
-    challenge?.challenge_token,
-    challengeAnswer,
-    onAuthSuccess,
-  ]);
 
   const loadNewChallenge = async () => {
     setLoadingChallenge(true);
@@ -191,22 +139,27 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
     setDevResetHint(null);
   };
 
-  const handleGoogleCircleClick = () => {
+  const handleGoogleCircleClick = async () => {
     setError(null);
-    if (!authConfig.google_enabled || !authConfig.google_client_id) {
-      setInfoMessage(
-        "Google Sign-In requires GOOGLE_CLIENT_ID in backend/.env. Use Email/Password or Guest Mode meanwhile."
-      );
-      return;
-    }
+    setInfoMessage(null);
     if (humanCheckEnabled && (!challenge || !challengeAnswer.trim())) {
       setError("Complete the optional human verification answer first.");
       return;
     }
-    if (window.google?.accounts?.id) {
-      window.google.accounts.id.prompt();
-    } else {
-      setInfoMessage("Google Sign-In script is still loading. Try again in a moment.");
+    setGoogleLoading(true);
+    try {
+      const { auth_url } = await startGoogleOAuth({
+        challengeId: humanCheckEnabled ? challenge?.challenge_id : undefined,
+        challengeToken: humanCheckEnabled ? challenge?.challenge_token : undefined,
+        challengeAnswer: humanCheckEnabled ? challengeAnswer.trim() : undefined,
+      });
+      window.location.assign(auth_url);
+    } catch (err) {
+      setGoogleLoading(false);
+      setError(
+        err instanceof Error ? err.message : "Could not initiate Google authentication."
+      );
+      if (humanCheckEnabled) void loadNewChallenge();
     }
   };
 
@@ -689,10 +642,16 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
               <div className="mt-4 flex sm:hidden items-center justify-center gap-3 pt-3 border-t border-emerald-200/10">
                 <button
                   type="button"
-                  onClick={handleGoogleCircleClick}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white text-slate-900 px-3 py-1.5 text-[11px] font-semibold"
+                  disabled={googleLoading || submitting}
+                  onClick={() => void handleGoogleCircleClick()}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white text-slate-900 px-3 py-1.5 text-[11px] font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  <span className="font-bold">G</span> Google
+                  {googleLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <span className="font-bold">G</span>
+                  )}
+                  {googleLoading ? "Connecting..." : "Google"}
                 </button>
                 <button
                   type="button"
@@ -718,17 +677,26 @@ export const AuthGatewayPage: React.FC<AuthGatewayPageProps> = ({
                 {/* Google Sign-In Circle */}
                 <button
                   type="button"
-                  onClick={handleGoogleCircleClick}
-                  title="Continue with Google"
+                  disabled={googleLoading || submitting}
+                  onClick={() => void handleGoogleCircleClick()}
+                  title={
+                    authConfig.google_enabled
+                      ? "Continue with Google"
+                      : "Continue with Google (Backend OAuth setup required)"
+                  }
                   aria-label="Continue with Google"
-                  className="vf-hover h-9 w-9 rounded-full bg-white text-[#0B120E] hover:scale-105 shadow-[0_4px_14px_rgba(0,0,0,0.45)] flex items-center justify-center transition cursor-pointer"
+                  className="vf-hover h-9 w-9 rounded-full bg-white text-[#0B120E] hover:scale-105 disabled:opacity-60 shadow-[0_4px_14px_rgba(0,0,0,0.45)] flex items-center justify-center transition cursor-pointer"
                 >
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
-                    <path
-                      fill="#0B120E"
-                      d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z"
-                    />
-                  </svg>
+                  {googleLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-[#0B120E]" />
+                  ) : (
+                    <svg viewBox="0 0 24 24" className="h-4 w-4" aria-hidden="true">
+                      <path
+                        fill="#0B120E"
+                        d="M12.24 10.285V14.4h6.806c-.275 1.765-2.056 5.174-6.806 5.174-4.095 0-7.439-3.389-7.439-7.574s3.345-7.574 7.439-7.574c2.33 0 3.891.989 4.785 1.849l3.254-3.138C18.189 1.186 15.479 0 12.24 0c-6.635 0-12 5.365-12 12s5.365 12 12 12c6.926 0 11.52-4.869 11.52-11.726 0-.788-.085-1.39-.189-1.989H12.24z"
+                      />
+                    </svg>
+                  )}
                 </button>
 
                 {/* Guest Mode Circle */}

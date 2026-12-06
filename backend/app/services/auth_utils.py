@@ -1,18 +1,25 @@
 """Cryptographic helpers for password hashing, session tokens, challenges, and actor resolution."""
 
+import base64
 from dataclasses import dataclass
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import time
 from typing import Optional
 from fastapi import HTTPException, Request
 
-from app.models.schemas import UserProfile
+from app.models.schemas import AuthResponse, UserProfile
 from app.services.plans import enrich_user_profile
 
 GUEST_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,80}$")
+VERCEL_PREVIEW_ORIGIN_RE = re.compile(r"^https://vaani-flow[a-z0-9-]*\.vercel\.app$")
+
+# Bounded single-use stores for CSRF OAuth state nonces and short-lived handoff codes
+_USED_OAUTH_NONCES: dict[str, float] = {}
+_OAUTH_HANDOFF_CODES: dict[str, tuple[float, AuthResponse]] = {}
 
 
 @dataclass
@@ -107,6 +114,100 @@ def verify_human_challenge(
     msg = f"{challenge_id}:{cleaned_answer}:{expires_at}".encode("utf-8")
     expected_sig = hmac.new(secret.encode("utf-8"), msg, hashlib.sha256).hexdigest()
     return hmac.compare_digest(provided_sig, expected_sig)
+
+
+def _prune_oauth_caches(now: float) -> None:
+    if len(_USED_OAUTH_NONCES) > 2000:
+        stale_nonces = [k for k, exp in _USED_OAUTH_NONCES.items() if exp <= now]
+        for k in stale_nonces:
+            _USED_OAUTH_NONCES.pop(k, None)
+    stale_codes = [k for k, (exp, _) in _OAUTH_HANDOFF_CODES.items() if exp <= now]
+    for k in stale_codes:
+        _OAUTH_HANDOFF_CODES.pop(k, None)
+
+
+def is_allowed_frontend_origin(origin: str, cors_origins: list[str]) -> bool:
+    """Validate callback redirect origin to prevent open-redirect vulnerabilities."""
+    clean = (origin or "").strip().rstrip("/")
+    if not clean:
+        return False
+    if clean.startswith("http://localhost:") or clean.startswith("http://127.0.0.1:"):
+        return True
+    if clean in ("http://localhost", "http://127.0.0.1"):
+        return True
+    if clean in {o.strip().rstrip("/") for o in cors_origins}:
+        return True
+    return bool(VERCEL_PREVIEW_ORIGIN_RE.match(clean))
+
+
+def create_oauth_state(secret: str, frontend_origin: str) -> str:
+    """Create a short-lived HMAC-signed CSRF state payload binding the frontend origin."""
+    payload = {
+        "nonce": secrets.token_urlsafe(16),
+        "origin": frontend_origin.strip().rstrip("/"),
+        "exp": int(time.time()) + 600,
+    }
+    raw_b64 = base64.urlsafe_b64encode(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    sig = hmac.new(secret.encode("utf-8"), raw_b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{raw_b64}.{sig}"
+
+
+def verify_and_consume_oauth_state(
+    secret: str,
+    state: str,
+    cors_origins: list[str],
+    consume: bool = True,
+) -> Optional[str]:
+    """Verify HMAC signature, expiration, single-use nonce, and safe redirect origin."""
+    if not state or "." not in state:
+        return None
+    raw_b64, provided_sig = state.split(".", 1)
+    expected_sig = hmac.new(
+        secret.encode("utf-8"), raw_b64.encode("ascii"), hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(provided_sig, expected_sig):
+        return None
+    try:
+        decoded = json.loads(base64.urlsafe_b64decode(raw_b64.encode("ascii")).decode("utf-8"))
+        nonce = str(decoded.get("nonce") or "")
+        origin = str(decoded.get("origin") or "").strip().rstrip("/")
+        exp = int(decoded.get("exp") or 0)
+    except Exception:
+        return None
+
+    now = time.time()
+    _prune_oauth_caches(now)
+    if not nonce or now > exp or nonce in _USED_OAUTH_NONCES:
+        return None
+    if not is_allowed_frontend_origin(origin, cors_origins):
+        return None
+    if consume:
+        _USED_OAUTH_NONCES[nonce] = float(exp)
+    return origin
+
+
+def issue_oauth_handoff_code(auth_response: AuthResponse) -> str:
+    """Store authenticated session briefly behind a single-use opaque handoff code."""
+    now = time.time()
+    _prune_oauth_caches(now)
+    code = secrets.token_urlsafe(32)
+    _OAUTH_HANDOFF_CODES[code] = (now + 120.0, auth_response)
+    return code
+
+
+def consume_oauth_handoff_code(code: str) -> Optional[AuthResponse]:
+    """Redeem single-use handoff code for the user session + profile."""
+    now = time.time()
+    _prune_oauth_caches(now)
+    entry = _OAUTH_HANDOFF_CODES.pop(code.strip(), None)
+    if entry is None:
+        return None
+    exp, auth_response = entry
+    if now > exp:
+        return None
+    return auth_response
 
 
 async def resolve_actor_from_request(

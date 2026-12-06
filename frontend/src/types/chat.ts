@@ -179,10 +179,17 @@ export interface UIMessage {
   createdAt: string;
 }
 
+export type ConversationExportFormat = "txt" | "md" | "json";
+
 export interface ConversationSummary {
   id: string;
   title: string;
   preferred_language: PreferredLanguage;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  title_is_custom?: boolean;
+  match_snippet?: string | null;
+  match_field?: "title" | "message" | "both" | null;
   created_at: string;
   updated_at: string;
   message_count: number;
@@ -192,6 +199,9 @@ export interface ConversationDetail {
   id: string;
   title: string;
   preferred_language: PreferredLanguage;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  title_is_custom?: boolean;
   created_at: string;
   updated_at: string;
   messages: Array<{
@@ -234,7 +244,14 @@ export interface HealthResponse {
 export type UserRole = "user" | "creator";
 export type UserPlan = "free" | "pro" | "ultra" | "creator";
 export type BillingCycle = "monthly" | "yearly" | "lifetime";
-export type SubscriptionStatus = "active" | "canceled" | "past_due" | "inactive";
+export type SubscriptionStatus =
+  | "active"
+  | "canceled"
+  | "past_due"
+  | "expired"
+  | "halted"
+  | "inactive";
+export type MembershipType = "free" | "prepaid_fixed" | "lifetime";
 
 export interface UserProfile {
   id: string;
@@ -297,7 +314,8 @@ export interface BillingPaymentRecord {
   gateway: string;
   razorpay_order_id: string;
   razorpay_payment_id?: string | null;
-  status: "created" | "paid" | "failed" | "refunded";
+  status: "created" | "paid" | "failed" | "cancelled" | "refunded";
+  failure_reason?: string | null;
   created_at: string;
   paid_at?: string | null;
 }
@@ -307,6 +325,7 @@ export interface SubscriptionOverviewResponse {
   is_creator?: boolean;
   plan: UserPlan;
   billing_cycle: BillingCycle;
+  membership_type?: MembershipType;
   status: SubscriptionStatus;
   cancel_at_period_end: boolean;
   current_period_start?: string | null;
@@ -358,6 +377,8 @@ export interface CheckoutOrderResponse {
   currency: string;
   plan: "pro" | "ultra";
   billing_cycle: BillingCycle;
+  membership_type?: MembershipType;
+  duration_days?: number;
   user_name: string;
   user_email: string;
 }
