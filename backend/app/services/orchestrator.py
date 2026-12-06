@@ -280,37 +280,53 @@ class TurnOrchestrator:
         use_memory: Optional[bool] = None,
         user_id: Optional[str] = None,
     ) -> TurnResponse:
+        is_new_conv = not bool(conversation_id)
         conv_id = await self._ensure_conversation(
             conversation_id, preferred_language, user_id=user_id
         )
 
-        stt_res = await self.transcribe_audio(
-            audio_bytes=audio_bytes,
-            filename=filename,
-            content_type=content_type,
-            preferred_language=preferred_language,
-            speech_language=speech_language,
-        )
-
-        if not stt_res.is_clear or not stt_res.transcript:
-            return await self._clarification_response(
-                conv_id=conv_id,
+        try:
+            stt_res = await self.transcribe_audio(
+                audio_bytes=audio_bytes,
+                filename=filename,
+                content_type=content_type,
                 preferred_language=preferred_language,
-                detected_hint=stt_res.detected_language,
-                reason=stt_res.reason or "low_speech_clarity",
+                speech_language=speech_language,
             )
 
-        return await self._complete_turn(
-            conv_id=conv_id,
-            user_text=stt_res.transcript,
-            detected_input_language=stt_res.detected_language,
-            preferred_language=preferred_language,
-            include_audio=True,
-            answer_mode=answer_mode,
-            research_mode=research_mode,
-            use_memory=use_memory,
-            user_id=user_id,
-        )
+            if not stt_res.is_clear or not stt_res.transcript:
+                return await self._clarification_response(
+                    conv_id=conv_id,
+                    preferred_language=preferred_language,
+                    detected_hint=stt_res.detected_language,
+                    reason=stt_res.reason or "low_speech_clarity",
+                )
+
+            return await self._complete_turn(
+                conv_id=conv_id,
+                user_text=stt_res.transcript,
+                detected_input_language=stt_res.detected_language,
+                preferred_language=preferred_language,
+                include_audio=True,
+                answer_mode=answer_mode,
+                research_mode=research_mode,
+                use_memory=use_memory,
+                user_id=user_id,
+            )
+        except Exception:
+            if is_new_conv:
+                await self._cleanup_empty_conversation(conv_id, user_id=user_id)
+            raise
+
+    async def _cleanup_empty_conversation(
+        self, conv_id: str, user_id: Optional[str] = None
+    ) -> None:
+        try:
+            existing = await self.repo.get_conversation(conv_id, user_id=user_id)
+            if existing is not None and len(existing.messages) == 0:
+                await self.repo.delete_conversation(conv_id, user_id=user_id)
+        except Exception:
+            pass
 
     async def handle_text_turn(
         self,
@@ -327,32 +343,38 @@ class TurnOrchestrator:
         generate_image: Optional[bool] = None,
         user_id: Optional[str] = None,
     ) -> TurnResponse:
+        is_new_conv = not bool(conversation_id)
         conv_id = await self._ensure_conversation(
             conversation_id, preferred_language, user_id=user_id
         )
-        clean_msg = message.strip()
-        if not clean_msg:
-            return await self._clarification_response(
-                conv_id=conv_id,
-                preferred_language=preferred_language,
-                detected_hint=None,
-                reason="empty_message",
-            )
+        try:
+            clean_msg = message.strip()
+            if not clean_msg:
+                return await self._clarification_response(
+                    conv_id=conv_id,
+                    preferred_language=preferred_language,
+                    detected_hint=None,
+                    reason="empty_message",
+                )
 
-        return await self._complete_turn(
-            conv_id=conv_id,
-            user_text=clean_msg,
-            detected_input_language=detected_input_language or "auto",
-            preferred_language=preferred_language,
-            include_audio=include_audio,
-            answer_mode=answer_mode,
-            research_mode=research_mode,
-            use_memory=use_memory,
-            attachments=attachments,
-            auto_visual_mode=auto_visual_mode,
-            generate_image=generate_image,
-            user_id=user_id,
-        )
+            return await self._complete_turn(
+                conv_id=conv_id,
+                user_text=clean_msg,
+                detected_input_language=detected_input_language or "auto",
+                preferred_language=preferred_language,
+                include_audio=include_audio,
+                answer_mode=answer_mode,
+                research_mode=research_mode,
+                use_memory=use_memory,
+                attachments=attachments,
+                auto_visual_mode=auto_visual_mode,
+                generate_image=generate_image,
+                user_id=user_id,
+            )
+        except Exception:
+            if is_new_conv:
+                await self._cleanup_empty_conversation(conv_id, user_id=user_id)
+            raise
 
     async def _clarification_response(
         self,

@@ -115,3 +115,39 @@ async def test_gemini_does_not_retry_auth_error_or_fabricate() -> None:
             preferred_language="en",
         )
     assert mock_generate.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_gemini_falls_back_to_lite_when_primary_model_unavailable() -> None:
+    provider = GeminiLLMProvider(
+        api_key="fake-key",
+        model="gemini-3.5-flash",
+        max_output_tokens=256,
+        max_retries=1,
+    )
+    fallback_response = SimpleNamespace(
+        text="Fallback worked cleanly!",
+        function_calls=[],
+        usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=4, total_token_count=14),
+    )
+
+    seen_models: list[str] = []
+
+    async def _side_effect(*, model, contents, config):
+        seen_models.append(model)
+        if model == "gemini-3.5-flash":
+            raise RuntimeError("503 UNAVAILABLE high demand")
+        return fallback_response
+
+    provider._client = SimpleNamespace(
+        aio=SimpleNamespace(models=SimpleNamespace(generate_content=AsyncMock(side_effect=_side_effect)))
+    )
+
+    result = await provider.generate_reply(
+        user_message="Hello",
+        history=[],
+        preferred_language="en",
+    )
+    assert result.reply_text == "Fallback worked cleanly!"
+    assert seen_models == ["gemini-3.5-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+

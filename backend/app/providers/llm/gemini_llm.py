@@ -52,8 +52,21 @@ def _is_transient_error(exc: Exception) -> bool:
     non_retryable = ("400", "401", "403", "invalid argument", "api key", "permission")
     if any(token in msg for token in non_retryable):
         return False
-    retryable = ("429", "500", "502", "503", "504", "unavailable", "rate limit", "connection")
+    retryable = ("429", "500", "502", "503", "504", "unavailable", "rate limit", "connection", "high demand")
     return any(token in msg for token in retryable)
+
+
+def _is_fallback_eligible(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    non_fallback = ("401", "403", "api key", "permission")
+    if any(token in msg for token in non_fallback):
+        return False
+    return _is_transient_error(exc) or "404" in msg or "not_found" in msg or isinstance(
+        exc, (asyncio.TimeoutError, TimeoutError)
+    )
+
+
+FALLBACK_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 
 def _extract_usage(response) -> Optional[TokenUsage]:
@@ -86,7 +99,7 @@ class GeminiLLMProvider:
     def __init__(
         self,
         api_key: str,
-        model: str = "gemini-3.5-flash",
+        model: str = "gemini-3.5-flash-lite",
         max_output_tokens: int = 1024,
         max_retries: int = 1,
         timeout_seconds: float = 25.0,
@@ -119,10 +132,33 @@ class GeminiLLMProvider:
                     config.thinking_config = None
                     continue
                 if attempt < self._max_retries and _is_transient_error(exc):
-                    await asyncio.sleep(0.4 * (attempt + 1))
+                    await asyncio.sleep(0.35 * (attempt + 1))
                     continue
-                raise ProviderError(f"Gemini API error: {type(exc).__name__}") from exc
-        raise ProviderError(f"Gemini API error: {last_exc}")
+                break
+
+        if (
+            last_exc is not None
+            and self._model != FALLBACK_GEMINI_MODEL
+            and _is_fallback_eligible(last_exc)
+        ):
+            logger.warning(
+                "Gemini model '%s' failed (%s); falling back to '%s'",
+                self._model,
+                type(last_exc).__name__,
+                FALLBACK_GEMINI_MODEL,
+            )
+            try:
+                return await self._client.aio.models.generate_content(
+                    model=FALLBACK_GEMINI_MODEL,
+                    contents=contents,
+                    config=config,
+                )
+            except Exception as fb_exc:
+                raise ProviderError(f"Gemini API error: {type(fb_exc).__name__}") from fb_exc
+
+        raise ProviderError(
+            f"Gemini API error: {type(last_exc).__name__ if last_exc else 'UnknownError'}"
+        ) from last_exc
 
     def _token_budget_for_mode(self, answer_mode: str) -> int:
         if answer_mode in ("detailed", "step_by_step"):
@@ -417,46 +453,87 @@ class GeminiLLMProvider:
                     accumulated_parts.append(delta)
                     # Note: handled via generator below; store deltas synchronously via list isn't used here
 
-        try:
+        active_model = self._model
+
+        async def _open_stream(
+            active_config: types.GenerateContentConfig,
+            model_name: str,
+        ):
             try:
-                stream = await asyncio.wait_for(
+                return await asyncio.wait_for(
                     self._client.aio.models.generate_content_stream(
-                        model=self._model,
+                        model=model_name,
                         contents=contents,
-                        config=config,
+                        config=active_config,
                     ),
                     timeout=self._timeout_seconds,
                 )
             except Exception as cfg_exc:
-                # If an upstream model rejects thinking_config, fall back cleanly once without it
-                if config.thinking_config is not None and "invalid argument" in str(cfg_exc).lower():
-                    config.thinking_config = None
-                    stream = await asyncio.wait_for(
+                if (
+                    getattr(active_config, "thinking_config", None) is not None
+                    and "invalid argument" in str(cfg_exc).lower()
+                ):
+                    active_config.thinking_config = None
+                    return await asyncio.wait_for(
                         self._client.aio.models.generate_content_stream(
-                            model=self._model,
+                            model=model_name,
                             contents=contents,
-                            config=config,
+                            config=active_config,
                         ),
                         timeout=self._timeout_seconds,
                     )
+                raise
+
+        try:
+            try:
+                stream = await _open_stream(config, active_model)
+                async for chunk in stream:
+                    last_chunk = chunk
+                    fcs = getattr(chunk, "function_calls", None) or []
+                    if fcs and detected_call is None and not used_web_search:
+                        detected_call = fcs[0]
+                        cands = getattr(chunk, "candidates", None) or []
+                        if cands and getattr(cands[0], "content", None):
+                            model_parts = list(cands[0].content.parts or [])
+                        continue
+                    delta = getattr(chunk, "text", None) or ""
+                    if delta and detected_call is None:
+                        if llm_ttft_ms <= 0.0:
+                            llm_ttft_ms = (time.perf_counter() - t_llm_start) * 1000.0
+                        accumulated_parts.append(delta)
+                        yield {"type": "delta", "text": delta}
+            except Exception as first_exc:
+                if (
+                    not accumulated_parts
+                    and detected_call is None
+                    and active_model != FALLBACK_GEMINI_MODEL
+                    and _is_fallback_eligible(first_exc)
+                ):
+                    logger.warning(
+                        "Gemini stream model '%s' failed (%s); falling back to '%s'",
+                        active_model,
+                        type(first_exc).__name__,
+                        FALLBACK_GEMINI_MODEL,
+                    )
+                    active_model = FALLBACK_GEMINI_MODEL
+                    stream = await _open_stream(config, active_model)
+                    async for chunk in stream:
+                        last_chunk = chunk
+                        fcs = getattr(chunk, "function_calls", None) or []
+                        if fcs and detected_call is None and not used_web_search:
+                            detected_call = fcs[0]
+                            cands = getattr(chunk, "candidates", None) or []
+                            if cands and getattr(cands[0], "content", None):
+                                model_parts = list(cands[0].content.parts or [])
+                            continue
+                        delta = getattr(chunk, "text", None) or ""
+                        if delta and detected_call is None:
+                            if llm_ttft_ms <= 0.0:
+                                llm_ttft_ms = (time.perf_counter() - t_llm_start) * 1000.0
+                            accumulated_parts.append(delta)
+                            yield {"type": "delta", "text": delta}
                 else:
                     raise
-
-            async for chunk in stream:
-                last_chunk = chunk
-                fcs = getattr(chunk, "function_calls", None) or []
-                if fcs and detected_call is None and not used_web_search:
-                    detected_call = fcs[0]
-                    cands = getattr(chunk, "candidates", None) or []
-                    if cands and getattr(cands[0], "content", None):
-                        model_parts = list(cands[0].content.parts or [])
-                    continue
-                delta = getattr(chunk, "text", None) or ""
-                if delta and detected_call is None:
-                    if llm_ttft_ms <= 0.0:
-                        llm_ttft_ms = (time.perf_counter() - t_llm_start) * 1000.0
-                    accumulated_parts.append(delta)
-                    yield {"type": "delta", "text": delta}
         except (asyncio.TimeoutError, TimeoutError) as exc:
             raise ProviderTimeoutError("Gemini stream timed out.") from exc
         except Exception as exc:
@@ -506,14 +583,7 @@ class GeminiLLMProvider:
                 thinking_config=thinking_cfg,
             )
             try:
-                final_stream = await asyncio.wait_for(
-                    self._client.aio.models.generate_content_stream(
-                        model=self._model,
-                        contents=contents,
-                        config=final_config,
-                    ),
-                    timeout=self._timeout_seconds,
-                )
+                final_stream = await _open_stream(final_config, active_model)
                 async for chunk in final_stream:
                     last_chunk = chunk
                     delta = getattr(chunk, "text", None) or ""

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     openai_compat_tts_voice: str = "alloy"
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_image_model: str = "gemini-2.5-flash-image"
     pollinations_image_model: str = ""
     pollinations_api_key: str = ""
